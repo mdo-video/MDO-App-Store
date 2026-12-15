@@ -3,7 +3,8 @@
     "repo": "MDO-App-Store",
     "name": "MDO App Store",
     "assets": {
-      "MDO-App-Store.apk": "MDO App Store"
+      "MDO-App-Store.apk": "MDO App Store",
+      "MDO-AI.apk": "MDO AI"
     }
   },
   {

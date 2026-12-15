@@ -1,0 +1,55 @@
+package it.mdovideo.ai
+
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.content.Context
+import android.content.pm.PackageManager
+import android.database.Cursor
+import android.net.Uri
+import android.os.Bundle
+import java.security.MessageDigest
+
+internal object Clients {
+    val packages=linkedMapOf("app.acqua" to "Acqua","com.mdovideo.rifornimento" to "Rifornimento")
+    private fun prefs(c:Context)=c.getSharedPreferences("clients",Context.MODE_PRIVATE)
+    fun fingerprint(c:Context,pkg:String):String?=runCatching {
+        val p=c.packageManager.getPackageInfo(pkg,PackageManager.GET_SIGNING_CERTIFICATES)
+        val s=p.signingInfo?.apkContentsSigners.orEmpty()
+        if(s.isEmpty())null else s.map{sig->MessageDigest.getInstance("SHA-256").digest(sig.toByteArray()).joinToString(""){"%02x".format(it)}}.sorted().joinToString(":")
+    }.getOrNull()
+    fun allowed(c:Context,pkg:String):Boolean {
+        if(pkg !in packages)return false
+        val current=fingerprint(c,pkg)?:return false
+        return prefs(c).getString(pkg,null)==current
+    }
+    fun set(c:Context,pkg:String,allow:Boolean){
+        require(pkg in packages)
+        val e=prefs(c).edit()
+        if(allow)e.putString(pkg,fingerprint(c,pkg)?:error("App non installata")) else e.remove(pkg)
+        e.apply()
+    }
+}
+class InferenceProvider:ContentProvider(){
+    override fun onCreate()=true
+    override fun call(method:String,arg:String?,extras:Bundle?):Bundle{
+        val c=context?:error("MDO AI non disponibile")
+        val caller=callingPackage?:throw SecurityException("Chiamante sconosciuto")
+        if(!Clients.allowed(c,caller))throw SecurityException("App non autorizzata in MDO AI")
+        return Bundle().apply {
+            when(method){
+                "status"->putBoolean("ready",LocalEngine.ready(c))
+                "generate"->{
+                    val prompt=extras?.getString("prompt").orEmpty()
+                    try{putString("text",LocalEngine.generate(c,prompt))}
+                    catch(e:Exception){putString("error",e.message?:"Inferenza non riuscita")}
+                }
+                else->throw IllegalArgumentException("Metodo non supportato")
+            }
+        }
+    }
+    override fun query(uri:Uri,projection:Array<out String>?,selection:String?,selectionArgs:Array<out String>?,sortOrder:String?):Cursor?=null
+    override fun getType(uri:Uri):String?=null
+    override fun insert(uri:Uri,values:ContentValues?):Uri?=null
+    override fun delete(uri:Uri,selection:String?,selectionArgs:Array<out String>?)=0
+    override fun update(uri:Uri,values:ContentValues?,selection:String?,selectionArgs:Array<out String>?)=0
+}

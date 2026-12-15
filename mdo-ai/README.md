@@ -1,0 +1,4 @@
+# MDO AI
+APK Android ARM64 separato dallo store. CPU LiteRT-LM, nessun accesso Internet dell'app. Gemma 3 1B IT INT4 si importa da Hugging Face dopo accettazione della licenza; non è inclusa o redistribuita nell'APK.
+Build: gradle -p mdo-ai assembleDebug (Gradle 8.13, JDK 17, Android SDK 36). La release usa la firma già configurata nello store.
+API locale v1: URI content://it.mdovideo.ai.inference, ContentResolver.call(uri, "status", null, null) restituisce ready; call(uri,"generate",null, Bundle con stringa prompt) restituisce text oppure error. Chiamare su thread di lavoro. Acqua e Rifornimento devono dichiarare queries per authority e ottenere consenso in MDO AI; firma del chiamante memorizzata. I client esistenti non sono ancora modificati. Il modello si carica per richiesta e viene chiuso dopo l'uso. Non usare il modello per calcoli esatti o come fonte di valori nutrizionali verificati.
