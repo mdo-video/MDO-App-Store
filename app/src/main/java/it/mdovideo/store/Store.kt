@@ -30,7 +30,7 @@ internal object Store {
     private val repos=setOf("Rifornimento","PromptBox","Acqua","MDO-Skip","Share","Silent","MotionCues","Vicino","Doppia","KelvinMeter","Dimmer","Booth","ClaudeChat","TorchTest","DriveBridge","Torcia","BoothDedicheTV","BoothDediche-Android-8","MDO-App-Store")
     fun prefs(c:Context)=c.getSharedPreferences("mdo-store",Context.MODE_PRIVATE)
     fun auto(c:Context)=prefs(c).getBoolean("auto",true)
-    fun wifi(c:Context)=prefs(c).getBoolean("wifi",true)
+    fun wifi(c:Context)=prefs(c).getBoolean("wifi",false)
     fun enabled(c:Context,e:Entry)=prefs(c).getBoolean("enable:"+e.pkg,true)
     fun msg(c:Context,pkg:String)=prefs(c).getString("status:"+pkg,"").orEmpty()
     fun status(c:Context,pkg:String,text:String)=prefs(c).edit().putString("status:"+pkg,text).apply()
@@ -66,6 +66,29 @@ internal object Store {
     fun update(c:Context,e:Entry)=info(c,e.pkg)?.let{code(it)<e.code}==true
     fun compatible(e:Entry)=Build.VERSION.SDK_INT>=e.min
     fun sessionPending(c:Context,pkg:String)=c.packageManager.packageInstaller.mySessions.any{it.appPackageName==pkg}
+    private fun downloads(c:Context)=File(c.cacheDir,"verified-apks").apply{mkdirs()}
+    private fun cachedApk(c:Context,e:Entry)=File(downloads(c),e.pkg+"-"+e.code+"-"+e.sha+".apk")
+    fun clearDownloads(c:Context,pkg:String,version:Long?=null){
+        downloads(c).listFiles()?.filter{it.name.startsWith(pkg+"-")&&(version==null||it.name.startsWith(pkg+"-"+version+"-"))}?.forEach{it.delete()}
+    }
+    private fun verifyFile(file:File,e:Entry):Boolean=runCatching{
+        if(file.length()!=e.bytes)return@runCatching false
+        val md=MessageDigest.getInstance("SHA-256")
+        file.inputStream().use{input->val b=ByteArray(65536);while(true){val n=input.read(b);if(n<0)break;md.update(b,0,n)}}
+        md.digest().joinToString(""){"%02x".format(it)}==e.sha
+    }.getOrDefault(false)
+    fun confirmation(c:Context,pkg:String):PendingIntent?{
+        InstallResult.confirmations[pkg]?.let{return it}
+        return runCatching{c.getSystemService(NotificationManager::class.java).activeNotifications.firstOrNull{it.id==(pkg.hashCode() and 0x7fffffff)}?.notification?.contentIntent}.getOrNull()
+    }
+    fun notificationsAllowed(c:Context)=Build.VERSION.SDK_INT<33||c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED
+    fun recoverSession(c:Context,e:Entry){
+        // Explicit retry: if the confirmation vanished, recreate the session using the verified APK.
+        if(confirmation(c,e.pkg)!=null)return
+        c.packageManager.packageInstaller.mySessions.filter{it.appPackageName==e.pkg}.forEach{runCatching{c.packageManager.packageInstaller.abandonSession(it.sessionId)}}
+        prefs(c).edit().remove("declined:"+e.pkg).remove("retry:"+e.pkg).apply()
+        request(c,e)
+    }
     private fun autoConstraints(c:Context)=Constraints.Builder().setRequiredNetworkType(if(wifi(c))NetworkType.UNMETERED else NetworkType.CONNECTED).setRequiresBatteryNotLow(true).build()
     fun setSchedule(c:Context){
         val wm=WorkManager.getInstance(c)
@@ -104,6 +127,8 @@ internal object Store {
         c.startActivity(Intent(Intent.ACTION_DELETE,android.net.Uri.parse("package:"+e.pkg)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
     fun request(c:Context,e:Entry){
+        if(sessionPending(c,e.pkg)){status(c,e.pkg,"Conferma Android necessaria");return}
+        prefs(c).edit().remove("declined:"+e.pkg).remove("retry:"+e.pkg).apply()
         status(c,e.pkg,"In coda…")
         val w=OneTimeWorkRequestBuilder<ManualWorker>().setInputData(workDataOf("pkg" to e.pkg)).setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build()
         WorkManager.getInstance(c).enqueueUniqueWork("install:"+e.pkg,ExistingWorkPolicy.KEEP,w)
@@ -112,24 +137,29 @@ internal object Store {
         require(compatible(e)){"Android non compatibile"}
         require(c.packageManager.canRequestPackageInstalls()){ "Abilita installazione app da questa fonte" }
         val installed=info(c,e.pkg)
-        if(installed!=null&&code(installed)>=e.code){status(c,e.pkg,"Aggiornata");return}
+        if(installed!=null&&code(installed)>=e.code){clearDownloads(c,e.pkg,e.code);status(c,e.pkg,"Aggiornata");return}
         if(automatic&&(installed==null||!auto(c)||!enabled(c,e)))return
-        if(automatic&&!silentEligible(c,e)){status(c,e.pkg,"Prima conferma Android necessaria");return}
+        if(automatic&&!silentEligible(c,e)&&!notificationsAllowed(c)){status(c,e.pkg,"Prima conferma Android necessaria");return}
         if(sessionPending(c,e.pkg)){status(c,e.pkg,"Installazione o conferma già in attesa");return}
         if(installed!=null)require(signers(installed)==setOf(e.signer)){"Firma diversa: aggiornamento bloccato, nessun dato cancellato"}
-        val tmp=File.createTempFile("mdo-apk-",".apk",c.cacheDir)
+        val tmp=cachedApk(c,e)
+        val partial=File(tmp.parentFile,tmp.name+".part")
         var sessionId=-1
         try{
+            if(!verifyFile(tmp,e)){
+            clearDownloads(c,e.pkg)
             val md=MessageDigest.getInstance("SHA-256");val con=URL(e.url).openConnection() as HttpURLConnection
             con.connectTimeout=15000;con.readTimeout=30000
             var total=0L;var last=-1
-            try{con.inputStream.use{input->tmp.outputStream().use{out->val b=ByteArray(65536);while(true){if(stopped())error("Download annullato");val n=input.read(b);if(n<0)break;total+=n;require(total<=e.bytes){"Dimensione APK diversa"};md.update(b,0,n);out.write(b,0,n);val pct=(total*100/e.bytes).toInt();if(pct/5!=last){last=pct/5;status(c,e.pkg,"Download $pct%")}}}}}finally{con.disconnect()}
+            try{con.inputStream.use{input->partial.outputStream().use{out->val b=ByteArray(65536);while(true){if(stopped())error("Download annullato");val n=input.read(b);if(n<0)break;total+=n;require(total<=e.bytes){"Dimensione APK diversa"};md.update(b,0,n);out.write(b,0,n);val pct=(total*100/e.bytes).toInt();if(pct/5!=last){last=pct/5;status(c,e.pkg,"Download $pct%")}}}}}finally{con.disconnect()}
             require(total==e.bytes && md.digest().joinToString(""){"%02x".format(it)}==e.sha){"Integrità APK non valida"}
+            check(partial.renameTo(tmp)){"Impossibile salvare APK verificato"}
+            }else status(c,e.pkg,"APK già scaricato · installazione")
             val apk=c.packageManager.getPackageArchiveInfo(tmp.absolutePath,if(Build.VERSION.SDK_INT>=28)PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES)?:error("APK non leggibile")
             require(apk.packageName==e.pkg&&code(apk)==e.code&&signers(apk)==setOf(e.signer)){"Identità, versione o firma APK non valida"}
-            if(stopped()||(automatic&&(!auto(c)||!enabled(c,e)||info(c,e.pkg)==null||!silentEligible(c,e)))){status(c,e.pkg,"Rimandato");return}
+            if(stopped()||(automatic&&(!auto(c)||!enabled(c,e)||info(c,e.pkg)==null))){status(c,e.pkg,"Rimandato");return}
             val current=info(c,e.pkg)
-            if(current!=null&&code(current)>=e.code){status(c,e.pkg,"Aggiornata");return}
+            if(current!=null&&code(current)>=e.code){clearDownloads(c,e.pkg,e.code);status(c,e.pkg,"Aggiornata");return}
             if(current!=null)require(signers(current)==setOf(e.signer)){"Firma installata cambiata"}
             if(automatic&&current==null)return
             val pi=c.packageManager.packageInstaller
@@ -144,7 +174,7 @@ internal object Store {
                 val pending=PendingIntent.getBroadcast(c,sessionId,result,PendingIntent.FLAG_UPDATE_CURRENT or (if(Build.VERSION.SDK_INT>=31)PendingIntent.FLAG_MUTABLE else 0))
                 status(c,e.pkg,"Installazione richiesta…");s.commit(pending.intentSender)
             };sessionId=-1
-        }finally{if(sessionId>=0)runCatching{c.packageManager.packageInstaller.abandonSession(sessionId)};tmp.delete()}
+        }finally{if(sessionId>=0)runCatching{c.packageManager.packageInstaller.abandonSession(sessionId)};partial.delete()}
     }
 }
 class ManualWorker(c:Context,p:WorkerParameters):Worker(c,p){override fun doWork():Result{
@@ -157,8 +187,8 @@ class AutoWorker(c:Context,p:WorkerParameters):Worker(c,p){override fun doWork()
     if(!c.packageManager.canRequestPackageInstalls())return Result.success()
     for(e in entries.filter{Store.update(c,it)&&Store.enabled(c,it)&&Store.compatible(it)&&!Store.sessionPending(c,it.pkg)}.sortedBy{it.pkg==c.packageName}){
         if(isStopped||!Store.auto(c))break
-        if(Store.prefs(c).getLong("declined:"+e.pkg,-1)==e.code)continue
-        try{Store.install(c,e,true){isStopped}}catch(ex:Exception){Store.status(c,e.pkg,ex.message?:"Errore aggiornamento")}
+        if(Store.prefs(c).getLong("declined:"+e.pkg,-1)==e.code||Store.prefs(c).getLong("retry:"+e.pkg,0)>System.currentTimeMillis())continue
+        try{Store.install(c,e,true){isStopped}}catch(ex:Exception){Store.status(c,e.pkg,ex.message?:"Errore aggiornamento");Store.prefs(c).edit().putLong("retry:"+e.pkg,System.currentTimeMillis()+30*60*1000).apply()}
     };return Result.success()
 }}
 class InstallResult:BroadcastReceiver(){
@@ -175,8 +205,8 @@ class InstallResult:BroadcastReceiver(){
             runCatching { nm.notify(id,Notification.Builder(c,"updates").setSmallIcon(R.drawable.store_icon).setContentTitle("Conferma aggiornamento MDO").setContentText(pkg).setContentIntent(action).setAutoCancel(true).build()) }
             if(MainActivity.visible&&!i.getBooleanExtra("automatic",false))runCatching{c.startActivity(confirm)}
         }
-        PackageInstaller.STATUS_SUCCESS->{confirmations.remove(pkg);Store.status(c,pkg,"Installata · aggiornata");nm.cancel(id);Store.prefs(c).edit().remove("declined:"+pkg).apply()}
-        else->{confirmations.remove(pkg);Store.status(c,pkg,"Installazione non riuscita o annullata: "+i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty().take(180));if(status==PackageInstaller.STATUS_FAILURE_ABORTED)Store.prefs(c).edit().putLong("declined:"+pkg,i.getLongExtra("version",-1)).apply();nm.cancel(id)}
+        PackageInstaller.STATUS_SUCCESS->{confirmations.remove(pkg);Store.status(c,pkg,"Installata · aggiornata");nm.cancel(id);Store.clearDownloads(c,pkg,i.getLongExtra("version",-1));Store.prefs(c).edit().remove("declined:"+pkg).remove("retry:"+pkg).apply()}
+        else->{confirmations.remove(pkg);Store.status(c,pkg,"Installazione non riuscita o annullata: "+i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty().take(180));if(status==PackageInstaller.STATUS_FAILURE_ABORTED)Store.prefs(c).edit().putLong("declined:"+pkg,i.getLongExtra("version",-1)).apply() else Store.prefs(c).edit().putLong("retry:"+pkg,System.currentTimeMillis()+30*60*1000).apply();nm.cancel(id)}
     }
 }}
 
