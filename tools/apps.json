@@ -1,0 +1,128 @@
+[
+  {
+    "repo": "MDO-App-Store",
+    "name": "MDO App Store",
+    "assets": {
+      "MDO-App-Store.apk": "MDO App Store"
+    }
+  },
+  {
+    "repo": "Rifornimento",
+    "name": "Rifornimento",
+    "assets": {
+      "Rifornimento.apk": "Rifornimento"
+    }
+  },
+  {
+    "repo": "PromptBox",
+    "name": "Prisma",
+    "assets": {
+      "Prisma.apk": "Prisma",
+      "PromptBox.apk": "Prisma"
+    }
+  },
+  {
+    "repo": "Acqua",
+    "name": "Acqua",
+    "assets": {
+      "Acqua.apk": "Acqua"
+    }
+  },
+  {
+    "repo": "MDO-Skip",
+    "name": "MDO Skip",
+    "assets": {
+      "MDO-Skip.apk": "MDO Skip"
+    }
+  },
+  {
+    "repo": "Share",
+    "name": "Share",
+    "assets": {
+      "MDOShare.apk": "Share"
+    }
+  },
+  {
+    "repo": "Silent",
+    "name": "Silent",
+    "assets": {
+      "Silent.apk": "Silent"
+    }
+  },
+  {
+    "repo": "MotionCues",
+    "name": "MotionCues",
+    "assets": {
+      "MotionCues.apk": "MotionCues"
+    }
+  },
+  {
+    "repo": "Vicino",
+    "name": "Vicino",
+    "assets": {
+      "Vicino.apk": "Vicino"
+    }
+  },
+  {
+    "repo": "Doppia",
+    "name": "Doppia",
+    "assets": {
+      "Doppia.apk": "Doppia"
+    }
+  },
+  {
+    "repo": "KelvinMeter",
+    "name": "KelvinMeter",
+    "assets": {
+      "KelvinMeter.apk": "KelvinMeter"
+    }
+  },
+  {
+    "repo": "Dimmer",
+    "name": "Dimmer",
+    "assets": {
+      "Dimmer.apk": "Dimmer"
+    }
+  },
+  {
+    "repo": "TorchTest",
+    "name": "TorchTest",
+    "assets": {
+      "TorchTest.apk": "TorchTest"
+    }
+  },
+  {
+    "repo": "Booth",
+    "name": "Booth",
+    "assets": {
+      "booth-camera.apk": "Booth Camera",
+      "booth-control.apk": "Booth Control",
+      "booth-tablet.apk": "Booth Tablet"
+    }
+  },
+  {
+    "repo": "ClaudeChat",
+    "name": "ClaudeChat",
+    "pattern": "ClaudeChat-[0-9]+\\.apk"
+  },
+  {
+    "repo": "DriveBridge",
+    "name": "DriveBridge",
+    "pattern": "(?i)DriveBridge(?:[-_a-z0-9.]+)?\\.apk"
+  },
+  {
+    "repo": "Torcia",
+    "name": "Torcia",
+    "pattern": "(?i)Torcia(?:[-_a-z0-9.]+)?\\.apk"
+  },
+  {
+    "repo": "BoothDedicheTV",
+    "name": "Booth Dediche TV",
+    "pattern": "(?i).+\\.apk"
+  },
+  {
+    "repo": "BoothDediche-Android-8",
+    "name": "Booth Dediche Android 8",
+    "pattern": "(?i).+\\.apk"
+  }
+]

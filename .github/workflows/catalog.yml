@@ -1,0 +1,26 @@
+name: Aggiorna catalogo MDO
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 * * * *'
+permissions:
+  contents: write
+concurrency:
+  group: mdo-store-publication
+  cancel-in-progress: false
+jobs:
+  catalog:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'build-tools;36.0.0'
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view --json tagName >/dev/null 2>&1; then bash tools/publish_catalog.sh; else echo "In attesa della prima release firmata"; fi
