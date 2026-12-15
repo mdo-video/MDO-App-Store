@@ -12,12 +12,21 @@ import kotlin.concurrent.withLock
 
 internal object LocalEngine {
     const val modelPage="https://huggingface.co/litert-community/Gemma3-1B-IT"
-    const val modelName="gemma3-1b-it-int4.litertlm"
-    const val modelRevision="42d538a932e8d5b12e6b3b455f5572560bd60b2c"
+    const val modelName="Gemma3-1B-IT_multi-prefill-seq_q4_ekv4096.litertlm"
+    const val distribution="https://huggingface.co/zendevvv/odoko-gemma3-1b"
+    const val modelRevision="e99e6e5c5e15889864722fb4f49fa4342e0e6157"
+    const val modelSha256="1325ae366d31950f137c9c357b9fa89448b176d76998180c08ceaca78bba98be"
+    private fun verify(file:File){
+        require(file.length()==modelBytes){"Dimensione del modello non valida"}
+        val md=java.security.MessageDigest.getInstance("SHA-256")
+        file.inputStream().use{input->val b=ByteArray(256*1024);while(true){val n=input.read(b);if(n<0)break;md.update(b,0,n)}}
+        require(md.digest().joinToString(""){"%02x".format(it)}==modelSha256){"File non autentico o danneggiato. Riprova."}
+    }
     private val lock=ReentrantLock()
     fun model(c:Context)=File(c.filesDir,"gemma3-1b-int4.litertlm")
     fun ready(c:Context)=model(c).isFile && model(c).length() in 500_000_000L..700_000_000L
     fun importModel(c:Context,uri:Uri,onProgress:(Long)->Unit)=lock.withLock {
+        require(GemmaLicense.accepted(c)){"Accetta prima la licenza Gemma"}
         val temp=File(c.filesDir,"gemma-import.part")
         try {
             require(c.filesDir.usableSpace>710_000_000L){"Spazio insufficiente: libera almeno 750 MB"}
@@ -28,19 +37,18 @@ internal object LocalEngine {
                     dst.fd.sync()
                 }
             }?:error("File non leggibile")
-            require(temp.length() in 500_000_000L..700_000_000L){"Seleziona il modello Gemma 3 1B INT4 indicato"}
+            verify(temp)
             // Confirm the file is loadable before replacing a working model.
             Engine(EngineConfig(modelPath=temp.absolutePath,backend=Backend.CPU(),cacheDir=c.cacheDir.absolutePath)).use{it.initialize()}
             check(temp.renameTo(model(c))){"Impossibile salvare il modello"}
         }finally{temp.delete()}
     }
     const val modelBytes=584417280L
-    const val downloadUrl=modelPage+"/resolve/"+modelRevision+"/"+modelName
-    class AccessRequired:Exception("Accetta la licenza Gemma e autorizza il download su Hugging Face.")
-    fun download(c:Context,token:String,onProgress:(Long)->Unit,onVerify:()->Unit,cancelled:()->Boolean)=lock.withLock{
+    const val downloadUrl=distribution+"/resolve/"+modelRevision+"/"+modelName
+    fun download(c:Context,onProgress:(Long)->Unit,onVerify:()->Unit,cancelled:()->Boolean)=lock.withLock{
         if(ready(c))return@withLock
         require(c.filesDir.usableSpace>modelBytes+150_000_000L){"Spazio insufficiente: libera almeno 750 MB"}
-        require(token.isEmpty()||token.matches(Regex("hf_[A-Za-z0-9]{10,250}"))){"Token Hugging Face non valido"}
+        require(GemmaLicense.accepted(c)){"Accetta prima la licenza Gemma"}
         val temp=File(c.filesDir,"gemma-download.part")
         var connection:java.net.HttpURLConnection?=null
         try{
@@ -54,9 +62,8 @@ internal object LocalEngine {
                 con.instanceFollowRedirects=false
                 con.connectTimeout=20000;con.readTimeout=30000
                 con.setRequestProperty("Accept-Encoding","identity")
-                if(url.host.equals("huggingface.co",true)&&token.isNotEmpty())con.setRequestProperty("Authorization","Bearer "+token)
                 val code=con.responseCode
-                if(code==401||code==403)throw AccessRequired()
+                if(code==401||code==403)error("Fonte pubblica temporaneamente non disponibile. Riprova più tardi.")
                 if(code in listOf(301,302,303,307,308)){
                     check(++redirects<=8){"Troppi reindirizzamenti"}
                     val next=con.getHeaderField("Location")?:error("Download non disponibile")
@@ -83,6 +90,7 @@ internal object LocalEngine {
             }
             check(!cancelled()){"Download annullato"}
             onVerify()
+            verify(temp)
             Engine(EngineConfig(modelPath=temp.absolutePath,backend=Backend.CPU(),cacheDir=c.cacheDir.absolutePath)).use{it.initialize()}
             check(!cancelled()){"Download annullato"}
             check(temp.renameTo(model(c))){"Impossibile salvare il modello"}

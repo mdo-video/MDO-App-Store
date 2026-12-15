@@ -1,7 +1,5 @@
 package it.mdovideo.ai
 
-import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -21,7 +19,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -34,14 +31,24 @@ class MainActivity:ComponentActivity(){
         var ready by remember{mutableStateOf(LocalEngine.ready(this))}
         var busy by remember{mutableStateOf(false)}
         val download by ModelDownload.state.collectAsState()
-        var token by remember{mutableStateOf("")}
-        var access by rememberSaveable{mutableStateOf(false)}
-        var accessStep by rememberSaveable{mutableIntStateOf(0)}
+        var showLicense by rememberSaveable{mutableStateOf(false)}
+        var license by remember{mutableStateOf("")}
+        var licenseError by remember{mutableStateOf("")}
+        var loadingLicense by remember{mutableStateOf(false)}
+        var importAfterConsent by rememberSaveable{mutableStateOf(false)}
+        var licenseAccepted by remember{mutableStateOf(GemmaLicense.accepted(this))}
         var advanced by rememberSaveable{mutableStateOf(false)}
         val occupied=busy||download.busy
-        LaunchedEffect(download.complete,download.needsAccess){
-            if(download.complete){ready=LocalEngine.ready(this@MainActivity);access=false;accessStep=0;token=""}
-            if(download.needsAccess)access=true
+        LaunchedEffect(download.complete){
+            if(download.complete){ready=LocalEngine.ready(this@MainActivity);showLicense=false}
+        }
+        LaunchedEffect(showLicense){
+            if(showLicense&&license.isEmpty()){
+                loadingLicense=true;licenseError=""
+                val result=withContext(Dispatchers.IO){runCatching{GemmaLicense.read(this@MainActivity)}}
+                result.onSuccess{license=it}.onFailure{licenseError="Non riesco a caricare le condizioni. Controlla la connessione e riprova."}
+                loadingLicense=false
+            }
         }
         var status by remember{mutableStateOf("")}
         var progress by remember{mutableLongStateOf(0)}
@@ -53,11 +60,11 @@ class MainActivity:ComponentActivity(){
         LaunchedEffect(Unit){Clients.packages.keys.forEach{grants[it]=Clients.allowed(this@MainActivity,it)}}
         val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
             if(uri!=null&&!occupied){
-                ModelDownload.reset();token="";busy=true;status="Importazione e verifica del modello";progress=0
+                ModelDownload.reset();busy=true;status="Importazione e verifica del modello";progress=0
                 scope.launch{
                     val result=withContext(Dispatchers.IO){runCatching{LocalEngine.importModel(this@MainActivity,uri){n->runOnUiThread{progress=n}}}}
                     ready=LocalEngine.ready(this@MainActivity);busy=false
-                    if(ready){access=false;accessStep=0}
+                    if(ready)showLicense=false
                     status=result.fold({"Gemma pronta · offline"},{it.message?:"Importazione non riuscita"})
                 }
             }
@@ -86,59 +93,19 @@ class MainActivity:ComponentActivity(){
                                         Text("${download.bytes/1_000_000} di 584 MB",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
                                         TextButton(onClick={ModelDownload.cancel()}){Text("Annulla")}
                                     }
-                                    access->{
-                                        HorizontalDivider(color=colors.outlineVariant)
-                                        Text("Attiva Gemma",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
-                                        LinearProgressIndicator(progress={((accessStep+1).coerceIn(1,3))/3f},modifier=Modifier.fillMaxWidth())
-                                        Text(if(accessStep==3)"Download dal browser" else "Passaggio ${(accessStep+1).coerceIn(1,3)} di 3",style=MaterialTheme.typography.labelMedium,color=colors.primary)
-                                        when(accessStep){
-                                            0->{
-                                                Text("Accedi e accetta la licenza",fontWeight=FontWeight.SemiBold)
-                                                Text("Nel sito che si apre:",style=MaterialTheme.typography.bodyMedium)
-                                                Text("1. Tocca Log In (oppure Sign Up se non hai un account).\n2. Dopo l'accesso, apri la pagina Gemma e leggi le condizioni.\n3. Tocca Agree and send request to access repo, o il pulsante di accettazione mostrato.\n4. Torna qui con Indietro o App recenti.",style=MaterialTheme.typography.bodyMedium,color=colors.onSurfaceVariant)
-                                                Button(onClick={startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(LocalEngine.modelPage)))},modifier=Modifier.fillMaxWidth()){Text("Apri Hugging Face")}
-                                                OutlinedButton(onClick={accessStep=1},modifier=Modifier.fillMaxWidth()){Text("Ho accettato · Continua")}
-                                            }
-                                            1->{
-                                                Text("Crea la chiave di download",fontWeight=FontWeight.SemiBold)
-                                                Text("Apriremo il modulo già compilato. Controlla che il nome sia MDO-AI e che sia abilitata soltanto la lettura dei modelli pubblici con licenza (Read contents of all public gated repos you can access).\nTocca Create token, poi Copy per copiare la chiave. Torna qui.",style=MaterialTheme.typography.bodyMedium,color=colors.onSurfaceVariant)
-                                                Button(onClick={startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://huggingface.co/settings/tokens/new?displayName=MDO-AI&tokenType=fineGrained&canReadGatedRepos=true")))},modifier=Modifier.fillMaxWidth()){Text("Apri modulo già compilato")}
-                                                OutlinedButton(onClick={accessStep=2},modifier=Modifier.fillMaxWidth()){Text("Ho copiato la chiave · Continua")}
-                                                TextButton(onClick={accessStep=0}){Text("Indietro")}
-                                            }
-                                            2->{
-                                                Text("Scarica e attiva",fontWeight=FontWeight.SemiBold)
-                                                Text("Incolla la chiave copiata dal sito. Non verrà salvata. Il modello sarà scaricato e installato automaticamente.",style=MaterialTheme.typography.bodyMedium,color=colors.onSurfaceVariant)
-                                                OutlinedTextField(token,{token=it.take(260)},label={Text("Chiave di download")},visualTransformation=PasswordVisualTransformation(),singleLine=true,modifier=Modifier.fillMaxWidth())
-                                                OutlinedButton(onClick={
-                                                    val clipboard=getSystemService(android.content.ClipboardManager::class.java)
-                                                    val value=clipboard.primaryClip?.getItemAt(0)?.coerceToText(this@MainActivity)?.toString()?.trim().orEmpty()
-                                                    if(value.matches(Regex("hf_[A-Za-z0-9]{10,250}"))){token=value;status=""}
-                                                    else status="Non trovo una chiave valida. Torna su Hugging Face e premi Copy."
-                                                },modifier=Modifier.fillMaxWidth()){Text("Incolla chiave")}
-                                                Button(onClick={val key=token.trim();token="";status="";ModelDownload.start(this@MainActivity,key)},enabled=token.trim().matches(Regex("hf_[A-Za-z0-9]{10,250}"))&&!occupied,modifier=Modifier.fillMaxWidth()){Text("Scarica e attiva")}
-                                                if(download.needsAccess)Text("Se il download non parte, verifica di aver accettato la licenza con lo stesso account e di aver abilitato la lettura dei modelli con licenza.",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
-                                                TextButton(onClick={accessStep=1;token=""}){Text("Indietro")}
-                                            }
-                                            else->{
-                                                Text("Scarica senza chiave",fontWeight=FontWeight.SemiBold)
-                                                Text("Dopo aver accettato la licenza, apri il download nel browser. Attendi che termini, torna qui e scegli il file .litertlm dalla cartella Download.",style=MaterialTheme.typography.bodyMedium,color=colors.onSurfaceVariant)
-                                                Button(onClick={startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(LocalEngine.modelPage+"/resolve/main/"+LocalEngine.modelName+"?download=true")))},modifier=Modifier.fillMaxWidth()){Text("Scarica nel browser")}
-                                                OutlinedButton(onClick={picker.launch(arrayOf("*/*"))},enabled=!occupied,modifier=Modifier.fillMaxWidth()){Text("Seleziona file scaricato")}
-                                                TextButton(onClick={accessStep=0}){Text("Torna alla licenza")}
-                                            }
-                                        }
-                                        if(accessStep!=3)TextButton(onClick={accessStep=3;token=""},modifier=Modifier.fillMaxWidth()){Text("Preferisco scaricare senza chiave")}
-                                    }
-                                    else->Button(onClick={status="";ModelDownload.start(this@MainActivity,"")},enabled=!occupied,modifier=Modifier.fillMaxWidth()){Text("Scarica modello")}
+                                    else->Button(onClick={
+                                        status=""
+                                        if(licenseAccepted)ModelDownload.start(this@MainActivity)
+                                        else{importAfterConsent=false;showLicense=true}
+                                    },enabled=!occupied,modifier=Modifier.fillMaxWidth()){Text("Scarica modello")}
                                 }
-                                if(!download.busy&&!download.needsAccess&&!download.complete&&download.message.isNotBlank())Text(download.message,style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                                if(!download.busy&&!download.complete&&download.message.isNotBlank())Text(download.message,style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
                                 TextButton(onClick={advanced=!advanced},enabled=!occupied,modifier=Modifier.fillMaxWidth()){Text(if(advanced)"Nascondi altre opzioni" else "Altre opzioni")}
                                 if(advanced){
                                     HorizontalDivider(color=colors.outlineVariant)
-                                    TextButton(onClick={picker.launch(arrayOf("*/*"))},enabled=!occupied,modifier=Modifier.fillMaxWidth()){Text(if(ready)"Sostituisci da file" else "Importa un file già scaricato")}
+                                    TextButton(onClick={if(licenseAccepted)picker.launch(arrayOf("*/*")) else{importAfterConsent=true;showLicense=true}},enabled=!occupied,modifier=Modifier.fillMaxWidth()){Text(if(ready)"Sostituisci da file" else "Importa un file già scaricato")}
                                     if(ready)TextButton(onClick={remove=true},enabled=!occupied,modifier=Modifier.fillMaxWidth()){Text("Rimuovi modello")}
-                                    if(!ready)TextButton(onClick={access=true;accessStep=0},modifier=Modifier.fillMaxWidth()){Text("Configura accesso")}
+                                    TextButton(onClick={importAfterConsent=false;showLicense=true},modifier=Modifier.fillMaxWidth()){Text("Condizioni di utilizzo")}
                                 }
                                 if(busy&&progress>0)Text("Importati "+progress/1_000_000+" MB")
                                 if(status.isNotBlank())Text(status)
@@ -172,6 +139,40 @@ class MainActivity:ComponentActivity(){
                                         answer.onSuccess{messages.add("Gemma" to it)}.onFailure{status=it.message?:"Errore modello"};busy=false
                                     }
                                 },enabled=!occupied&&prompt.isNotBlank(),modifier=Modifier.weight(1f)){Text("Invia")}
+                            }
+                        }
+                    }
+                }
+            }
+            if(showLicense)androidx.compose.ui.window.Dialog(onDismissRequest={showLicense=false},properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)){
+                BoxWithConstraints(Modifier.fillMaxWidth().padding(20.dp),contentAlignment=Alignment.Center){
+                    val available=maxHeight
+                    Surface(Modifier.widthIn(max=560.dp).fillMaxWidth().heightIn(max=available),shape=RoundedCornerShape(26.dp),color=colors.surfaceContainer,border=androidx.compose.foundation.BorderStroke(1.dp,colors.outlineVariant)){
+                        Column(Modifier.padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+                            Text("Condizioni di Gemma",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+                            Text("L'uso del modello è gratuito e soggetto alle condizioni di Google, incluse le restrizioni d'uso. Non serve un account.",style=MaterialTheme.typography.bodyMedium,color=colors.onSurfaceVariant)
+                            if(loadingLicense)LinearProgressIndicator(Modifier.fillMaxWidth())
+                            if(licenseError.isNotBlank()){
+                                Text(licenseError,style=MaterialTheme.typography.bodyMedium)
+                                OutlinedButton(onClick={loadingLicense=true;licenseError="";scope.launch{
+                                    val result=withContext(Dispatchers.IO){runCatching{GemmaLicense.read(this@MainActivity)}}
+                                    result.onSuccess{license=it}.onFailure{licenseError="Condizioni non disponibili. Riprova."};loadingLicense=false
+                                }},modifier=Modifier.fillMaxWidth()){Text("Riprova")}
+                            }
+                            if(license.isNotEmpty())Surface(shape=RoundedCornerShape(16.dp),color=colors.surface,modifier=Modifier.weight(1f,fill=false).fillMaxWidth()){
+                                Text(license,Modifier.verticalScroll(rememberScrollState()).padding(14.dp),style=MaterialTheme.typography.bodySmall)
+                            }
+                            if(licenseAccepted&&!importAfterConsent){
+                                Button(onClick={showLicense=false},modifier=Modifier.fillMaxWidth()){Text("Chiudi")}
+                            }else{
+                                Button(onClick={
+                                    val result=runCatching{GemmaLicense.accept(this@MainActivity,license)}
+                                    result.onSuccess{
+                                        licenseAccepted=true;showLicense=false
+                                        if(importAfterConsent)picker.launch(arrayOf("*/*")) else ModelDownload.start(this@MainActivity)
+                                    }.onFailure{licenseError="Impossibile salvare il consenso. Riprova."}
+                                },enabled=license.isNotBlank()&&!loadingLicense,modifier=Modifier.fillMaxWidth()){Text(if(importAfterConsent)"Accetta e importa" else "Accetta e scarica")}
+                                TextButton(onClick={showLicense=false},modifier=Modifier.fillMaxWidth()){Text("Annulla")}
                             }
                         }
                     }

@@ -8,21 +8,19 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /** Process-scoped download survives rotation; no credentials on disk. */
 internal object ModelDownload {
-    data class State(val busy:Boolean=false,val bytes:Long=0,val message:String="",val needsAccess:Boolean=false,val complete:Boolean=false)
+    data class State(val busy:Boolean=false,val bytes:Long=0,val message:String="", val complete:Boolean=false)
     private val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
     private val mutable=MutableStateFlow(State())
     val state=mutable.asStateFlow()
     private val cancel=AtomicBoolean(false)
-    @Synchronized fun start(c:Context,token:String){
+    @Synchronized fun start(c:Context){
         if(mutable.value.busy)return
-        cancel.set(false);mutable.value=State(busy=true,message="Connessione al modello ufficiale…")
+        cancel.set(false);mutable.value=State(busy=true,message="Connessione…")
         val app=c.applicationContext
         scope.launch{
             try{
-                LocalEngine.download(app,token,{n->mutable.value=State(true,n,"Download in corso")},{mutable.value=State(true,LocalEngine.modelBytes,"Verifica e installazione…")},{cancel.get()})
+                LocalEngine.download(app,{n->mutable.value=State(true,n,"Download in corso")},{mutable.value=State(true,LocalEngine.modelBytes,"Verifica e installazione…")},{cancel.get()})
                 mutable.value=State(message="Gemma pronta · offline",complete=true)
-            }catch(e:LocalEngine.AccessRequired){
-                mutable.value=State(message="Attivazione gratuita necessaria.",needsAccess=true)
             }catch(e:Exception){
                 mutable.value=State(message=if(cancel.get())"Download annullato" else if(e is java.io.IOException)"Connessione interrotta. Riprova il download." else e.message?.take(180)?:"Download non riuscito")
             }catch(e:LinkageError){
