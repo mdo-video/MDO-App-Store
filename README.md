@@ -8,3 +8,6 @@ La prima release genera una firma privata sul runner. La password casuale di 256
 Consentire installazione da questa fonte e notifiche. Attivare automatici (inizialmente spenti), rete non a consumo per default, dispositivo inattivo. Disattivare l'auto-update delle app critiche in background. PackageInstaller può richiedere conferma anche negli aggiornamenti. Il catalogo è fissato al repository, allowlist dei progetti, SHA-256, dimensioni, firma, package e versionCode verificati; nessun downgrade o disinstallazione. Le app senza APK stabile verificabile restano escluse. Prima installazione richiede conferma. Nessuna garanzia di installazione silenziosa su tutti i dispositivi. 
 
 MDO AI Core condiviso, canale beta e PC/web non ancora implementati. OTA esistenti non modificati. Test fisico necessario.
+
+## Interfaccia compatta
+Home con riepilogo, ricerca, filtri Tutte/Installate/Da installare e liste raggruppate; aggiornamenti in scheda dedicata. Preferenze per app nei dettagli toccando la riga. Palette coerente con Fluid. La CI senza segreti compila ma non sostituisce la firma originale.

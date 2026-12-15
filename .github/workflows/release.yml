@@ -38,8 +38,10 @@ jobs:
           BOOTSTRAP=false
           if [ -z "$KEY" ] && [ -z "$STORE_KEY_PASSWORD" ]; then
             if [ -n "$RELEASES" ]; then
-              echo "::error::Recupera la firma originale dai backup cifrati; non verra generata una nuova chiave."
-              exit 1
+              gradle assembleRelease -Pvc="$GITHUB_RUN_NUMBER" --no-daemon
+              echo "::warning::Compilazione verificata; pubblicazione bloccata finché non viene recuperata la firma originale."
+              echo "publish=false" >> "$GITHUB_OUTPUT"
+              exit 0
             fi
             export STORE_KEY_PASSWORD=$(openssl rand -hex 32)
             echo "::add-mask::$STORE_KEY_PASSWORD"
@@ -65,7 +67,9 @@ jobs:
             test -n "$OLD" && test "$OLD" = "$NEW"
           fi
           echo "bootstrap=$BOOTSTRAP" >> "$GITHUB_OUTPUT"
+          echo "publish=true" >> "$GITHUB_OUTPUT"
       - name: Pubblica APK firmato
+        if: steps.build.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           BOOTSTRAP: ${{ steps.build.outputs.bootstrap }}
@@ -79,6 +83,7 @@ jobs:
             gh release create "$TAG" MDO-App-Store.apk --latest --target "$GITHUB_SHA" --title "MDO App Store 1.0.$GITHUB_RUN_NUMBER" --notes "Aggiornamento MDO App Store."
           fi
       - name: Aggiorna catalogo
+        if: steps.build.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash tools/publish_catalog.sh
