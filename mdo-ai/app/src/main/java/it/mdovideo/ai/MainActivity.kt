@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -34,17 +35,19 @@ class MainActivity:ComponentActivity(){
         var busy by remember{mutableStateOf(false)}
         val download by ModelDownload.state.collectAsState()
         var token by remember{mutableStateOf("")}
-        var access by remember{mutableStateOf(false)}
+        var access by rememberSaveable{mutableStateOf(false)}
+        var accessStep by rememberSaveable{mutableIntStateOf(0)}
+        var advanced by rememberSaveable{mutableStateOf(false)}
         val occupied=busy||download.busy
         LaunchedEffect(download.complete,download.needsAccess){
-            if(download.complete){ready=LocalEngine.ready(this@MainActivity);access=false;token=""}
+            if(download.complete){ready=LocalEngine.ready(this@MainActivity);access=false;accessStep=0;token=""}
             if(download.needsAccess)access=true
         }
         var status by remember{mutableStateOf("")}
         var progress by remember{mutableLongStateOf(0)}
         var prompt by remember{mutableStateOf("")}
         var remove by remember{mutableStateOf(false)}
-        var tab by remember{mutableIntStateOf(0)}
+        var tab by rememberSaveable{mutableIntStateOf(0)}
         val messages=remember{mutableStateListOf<Pair<String,String>>()}
         val grants=remember{mutableStateMapOf<String,Boolean>()}
         LaunchedEffect(Unit){Clients.packages.keys.forEach{grants[it]=Clients.allowed(this@MainActivity,it)}}
@@ -71,34 +74,52 @@ class MainActivity:ComponentActivity(){
                         if(tab==1||!ready){
                             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)){
                             Card(shape=RoundedCornerShape(24.dp),colors=CardDefaults.cardColors(containerColor=colors.surfaceContainer),border=androidx.compose.foundation.BorderStroke(1.dp,colors.outlineVariant)){Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(9.dp)){
-                                Text("Gemma 3 1B IT · INT4",style=MaterialTheme.typography.titleLarge)
-                                Text(if(ready)"Modello installato · condiviso con le app autorizzate" else "584 MB · Un solo download per tutte le app MDO. Dopo il download funziona offline.",style=MaterialTheme.typography.bodyMedium,color=colors.onSurfaceVariant)
-                                if(!ready){
-                                    Button(onClick={status="";ModelDownload.start(this@MainActivity,"")},enabled=!occupied,modifier=Modifier.fillMaxWidth()){Text("Scarica modello")}
+                                Text("Assistente offline",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
+                                Text(if(ready)"Pronto all'uso" else "Gemma 3 · 584 MB",style=MaterialTheme.typography.bodyMedium,color=colors.primary)
+                                Text(if(ready)"Il modello è disponibile per tutte le app che hai autorizzato." else "Scaricalo una sola volta e usa l'AI anche senza Internet.",style=MaterialTheme.typography.bodyMedium,color=colors.onSurfaceVariant)
+                                when{
+                                    ready->Button(onClick={tab=0},enabled=!occupied,modifier=Modifier.fillMaxWidth()){Text("Inizia a usare l'AI")}
+                                    download.busy->{
+                                        LinearProgressIndicator(progress={(download.bytes.toFloat()/LocalEngine.modelBytes).coerceIn(0f,1f)},modifier=Modifier.fillMaxWidth())
+                                        Text(if(download.bytes>=LocalEngine.modelBytes)"Preparazione del modello…" else "Scaricamento · ${download.bytes*100/LocalEngine.modelBytes}%",style=MaterialTheme.typography.bodyMedium)
+                                        Text("${download.bytes/1_000_000} di 584 MB",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                                        TextButton(onClick={ModelDownload.cancel()}){Text("Annulla")}
+                                    }
+                                    access->{
+                                        HorizontalDivider(color=colors.outlineVariant)
+                                        Text("Attivazione iniziale",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
+                                        when(accessStep){
+                                            0->{
+                                                Text("Per scaricare Gemma, Google richiede di accettare la licenza gratuita su Hugging Face.",style=MaterialTheme.typography.bodyMedium)
+                                                Button(onClick={startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(LocalEngine.modelPage)));accessStep=1},modifier=Modifier.fillMaxWidth()){Text("Accedi e accetta la licenza")}
+                                                TextButton(onClick={accessStep=1},modifier=Modifier.fillMaxWidth()){Text("Ho già accettato")}
+                                            }
+                                            else->{
+                                                Text("Crea una chiave di accesso gratuita di sola lettura e incollala qui. Serve soltanto per scaricare il modello.",style=MaterialTheme.typography.bodyMedium)
+                                                OutlinedButton(onClick={startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://huggingface.co/settings/tokens/new?displayName=MDO-AI&tokenType=fineGrained&canReadGatedRepos=true")))},modifier=Modifier.fillMaxWidth()){Text("Crea chiave di accesso")}
+                                                OutlinedTextField(token,{token=it.take(260)},label={Text("Incolla la chiave")},visualTransformation=PasswordVisualTransformation(),singleLine=true,modifier=Modifier.fillMaxWidth())
+                                                Button(onClick={val key=token.trim();token="";ModelDownload.start(this@MainActivity,key)},enabled=token.trim().startsWith("hf_")&&!occupied,modifier=Modifier.fillMaxWidth()){Text("Scarica e attiva")}
+                                                TextButton(onClick={accessStep=0;token=""}){Text("Indietro")}
+                                                if(download.needsAccess)Text("L'accesso deve essere autorizzato anche per i modelli con licenza.",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                                            }
+                                        }
+                                    }
+                                    else->Button(onClick={status="";ModelDownload.start(this@MainActivity,"")},enabled=!occupied,modifier=Modifier.fillMaxWidth()){Text("Scarica modello")}
                                 }
-                                if(download.busy){
-                                    LinearProgressIndicator(progress={ (download.bytes.toFloat()/LocalEngine.modelBytes).coerceIn(0f,1f) },modifier=Modifier.fillMaxWidth())
-                                    Text("${download.bytes/1_000_000} / 584 MB · ${download.bytes*100/LocalEngine.modelBytes}%",style=MaterialTheme.typography.bodySmall)
-                                    TextButton(onClick={ModelDownload.cancel()}){Text("Annulla download")}
-                                }
-                                if(access&&!ready&&!download.busy){
+                                if(!download.busy&&!download.needsAccess&&!download.complete&&download.message.isNotBlank())Text(download.message,style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                                TextButton(onClick={advanced=!advanced},enabled=!occupied,modifier=Modifier.fillMaxWidth()){Text(if(advanced)"Nascondi altre opzioni" else "Altre opzioni")}
+                                if(advanced){
                                     HorizontalDivider(color=colors.outlineVariant)
-                                    Text("Accesso al modello ufficiale",style=MaterialTheme.typography.titleMedium)
-                                    Text("Accetta la licenza, poi crea un token di sola lettura con accesso ai modelli soggetti a licenza. Il token non viene salvato.",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
-                                    OutlinedButton(onClick={startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(LocalEngine.modelPage)))},modifier=Modifier.fillMaxWidth()){Text("Accetta licenza Gemma")}
-                                    OutlinedButton(onClick={startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://huggingface.co/settings/tokens/new?displayName=MDO-AI&tokenType=fineGrained&canReadGatedRepos=true")))},modifier=Modifier.fillMaxWidth()){Text("Crea token di sola lettura")}
-                                    OutlinedTextField(token,{token=it.take(260)},label={Text("Token Hugging Face")},visualTransformation=PasswordVisualTransformation(),singleLine=true,modifier=Modifier.fillMaxWidth())
-                                    Button(onClick={val key=token.trim();token="";ModelDownload.start(this@MainActivity,key)},enabled=token.trim().startsWith("hf_")&&!occupied,modifier=Modifier.fillMaxWidth()){Text("Autorizza e scarica")}
+                                    TextButton(onClick={picker.launch(arrayOf("*/*"))},enabled=!occupied,modifier=Modifier.fillMaxWidth()){Text(if(ready)"Sostituisci da file" else "Importa un file già scaricato")}
+                                    if(ready)TextButton(onClick={remove=true},enabled=!occupied,modifier=Modifier.fillMaxWidth()){Text("Rimuovi modello")}
+                                    if(!ready)TextButton(onClick={access=true;accessStep=0},modifier=Modifier.fillMaxWidth()){Text("Configura accesso")}
                                 }
-                                if(download.message.isNotBlank())Text(download.message,style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
-                                TextButton(onClick={picker.launch(arrayOf("*/*"))},enabled=!occupied,modifier=Modifier.fillMaxWidth()){Text(if(ready)"Sostituisci da file" else "Ho già il file · Importa")}
-                                if(ready)TextButton(onClick={remove=true},enabled=!occupied){Text("Rimuovi modello")}
                                 if(busy&&progress>0)Text("Importati "+progress/1_000_000+" MB")
                                 if(status.isNotBlank())Text(status)
                             }}
-                            if(tab==1)Card(shape=RoundedCornerShape(24.dp),colors=CardDefaults.cardColors(containerColor=colors.surfaceContainer),border=androidx.compose.foundation.BorderStroke(1.dp,colors.outlineVariant)){Column(Modifier.padding(16.dp)){
-                                Text("Accesso dalle altre app",style=MaterialTheme.typography.titleLarge)
-                                Text("Autorizza soltanto le app MDO che desideri. Le richieste AI restano sul dispositivo.")
+                            if(tab==1||!ready)Card(shape=RoundedCornerShape(24.dp),colors=CardDefaults.cardColors(containerColor=colors.surfaceContainer),border=androidx.compose.foundation.BorderStroke(1.dp,colors.outlineVariant)){Column(Modifier.padding(16.dp)){
+                                Text("App collegate",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
+                                Text("Scegli quali app possono usare l'assistente.",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
                                 Clients.packages.forEach{(pkg,name)->
                                     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
                                         Text(name,Modifier.weight(1f))

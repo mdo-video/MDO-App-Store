@@ -12,7 +12,8 @@ import kotlin.concurrent.withLock
 
 internal object LocalEngine {
     const val modelPage="https://huggingface.co/litert-community/Gemma3-1B-IT"
-    const val modelName="Gemma3-1B-IT_multi-prefill-seq_q4_ekv4096.litertlm"
+    const val modelName="gemma3-1b-it-int4.litertlm"
+    const val modelRevision="42d538a932e8d5b12e6b3b455f5572560bd60b2c"
     private val lock=ReentrantLock()
     fun model(c:Context)=File(c.filesDir,"gemma3-1b-int4.litertlm")
     fun ready(c:Context)=model(c).isFile && model(c).length() in 500_000_000L..700_000_000L
@@ -34,7 +35,7 @@ internal object LocalEngine {
         }finally{temp.delete()}
     }
     const val modelBytes=584417280L
-    const val downloadUrl=modelPage+"/resolve/main/"+modelName
+    const val downloadUrl=modelPage+"/resolve/"+modelRevision+"/"+modelName
     class AccessRequired:Exception("Accetta la licenza Gemma e autorizza il download su Hugging Face.")
     fun download(c:Context,token:String,onProgress:(Long)->Unit,onVerify:()->Unit,cancelled:()->Boolean)=lock.withLock{
         if(ready(c))return@withLock

@@ -22,7 +22,7 @@ internal object ModelDownload {
                 LocalEngine.download(app,token,{n->mutable.value=State(true,n,"Download in corso")},{mutable.value=State(true,LocalEngine.modelBytes,"Verifica e installazione…")},{cancel.get()})
                 mutable.value=State(message="Gemma pronta · offline",complete=true)
             }catch(e:LocalEngine.AccessRequired){
-                mutable.value=State(message="Hugging Face richiede accesso al modello.",needsAccess=true)
+                mutable.value=State(message="Attivazione gratuita necessaria.",needsAccess=true)
             }catch(e:Exception){
                 mutable.value=State(message=if(cancel.get())"Download annullato" else if(e is java.io.IOException)"Connessione interrotta. Riprova il download." else e.message?.take(180)?:"Download non riuscito")
             }catch(e:LinkageError){
