@@ -53,10 +53,11 @@ class MainActivity:ComponentActivity(){
         LaunchedEffect(Unit){Clients.packages.keys.forEach{grants[it]=Clients.allowed(this@MainActivity,it)}}
         val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
             if(uri!=null&&!occupied){
-                ModelDownload.reset();busy=true;status="Importazione e verifica del modello";progress=0
+                ModelDownload.reset();token="";busy=true;status="Importazione e verifica del modello";progress=0
                 scope.launch{
                     val result=withContext(Dispatchers.IO){runCatching{LocalEngine.importModel(this@MainActivity,uri){n->runOnUiThread{progress=n}}}}
                     ready=LocalEngine.ready(this@MainActivity);busy=false
+                    if(ready){access=false;accessStep=0}
                     status=result.fold({"Gemma pronta · offline"},{it.message?:"Importazione non riuscita"})
                 }
             }
@@ -87,22 +88,47 @@ class MainActivity:ComponentActivity(){
                                     }
                                     access->{
                                         HorizontalDivider(color=colors.outlineVariant)
-                                        Text("Attivazione iniziale",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
+                                        Text("Attiva Gemma",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
+                                        LinearProgressIndicator(progress={((accessStep+1).coerceIn(1,3))/3f},modifier=Modifier.fillMaxWidth())
+                                        Text(if(accessStep==3)"Download dal browser" else "Passaggio ${(accessStep+1).coerceIn(1,3)} di 3",style=MaterialTheme.typography.labelMedium,color=colors.primary)
                                         when(accessStep){
                                             0->{
-                                                Text("Per scaricare Gemma, Google richiede di accettare la licenza gratuita su Hugging Face.",style=MaterialTheme.typography.bodyMedium)
-                                                Button(onClick={startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(LocalEngine.modelPage)));accessStep=1},modifier=Modifier.fillMaxWidth()){Text("Accedi e accetta la licenza")}
-                                                TextButton(onClick={accessStep=1},modifier=Modifier.fillMaxWidth()){Text("Ho già accettato")}
+                                                Text("Accedi e accetta la licenza",fontWeight=FontWeight.SemiBold)
+                                                Text("Nel sito che si apre:",style=MaterialTheme.typography.bodyMedium)
+                                                Text("1. Tocca Log In (oppure Sign Up se non hai un account).\n2. Dopo l'accesso, apri la pagina Gemma e leggi le condizioni.\n3. Tocca Agree and send request to access repo, o il pulsante di accettazione mostrato.\n4. Torna qui con Indietro o App recenti.",style=MaterialTheme.typography.bodyMedium,color=colors.onSurfaceVariant)
+                                                Button(onClick={startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(LocalEngine.modelPage)))},modifier=Modifier.fillMaxWidth()){Text("Apri Hugging Face")}
+                                                OutlinedButton(onClick={accessStep=1},modifier=Modifier.fillMaxWidth()){Text("Ho accettato · Continua")}
+                                            }
+                                            1->{
+                                                Text("Crea la chiave di download",fontWeight=FontWeight.SemiBold)
+                                                Text("Apriremo il modulo già compilato. Controlla che il nome sia MDO-AI e che sia abilitata soltanto la lettura dei modelli pubblici con licenza (Read contents of all public gated repos you can access).\nTocca Create token, poi Copy per copiare la chiave. Torna qui.",style=MaterialTheme.typography.bodyMedium,color=colors.onSurfaceVariant)
+                                                Button(onClick={startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://huggingface.co/settings/tokens/new?displayName=MDO-AI&tokenType=fineGrained&canReadGatedRepos=true")))},modifier=Modifier.fillMaxWidth()){Text("Apri modulo già compilato")}
+                                                OutlinedButton(onClick={accessStep=2},modifier=Modifier.fillMaxWidth()){Text("Ho copiato la chiave · Continua")}
+                                                TextButton(onClick={accessStep=0}){Text("Indietro")}
+                                            }
+                                            2->{
+                                                Text("Scarica e attiva",fontWeight=FontWeight.SemiBold)
+                                                Text("Incolla la chiave copiata dal sito. Non verrà salvata. Il modello sarà scaricato e installato automaticamente.",style=MaterialTheme.typography.bodyMedium,color=colors.onSurfaceVariant)
+                                                OutlinedTextField(token,{token=it.take(260)},label={Text("Chiave di download")},visualTransformation=PasswordVisualTransformation(),singleLine=true,modifier=Modifier.fillMaxWidth())
+                                                OutlinedButton(onClick={
+                                                    val clipboard=getSystemService(android.content.ClipboardManager::class.java)
+                                                    val value=clipboard.primaryClip?.getItemAt(0)?.coerceToText(this@MainActivity)?.toString()?.trim().orEmpty()
+                                                    if(value.matches(Regex("hf_[A-Za-z0-9]{10,250}"))){token=value;status=""}
+                                                    else status="Non trovo una chiave valida. Torna su Hugging Face e premi Copy."
+                                                },modifier=Modifier.fillMaxWidth()){Text("Incolla chiave")}
+                                                Button(onClick={val key=token.trim();token="";status="";ModelDownload.start(this@MainActivity,key)},enabled=token.trim().matches(Regex("hf_[A-Za-z0-9]{10,250}"))&&!occupied,modifier=Modifier.fillMaxWidth()){Text("Scarica e attiva")}
+                                                if(download.needsAccess)Text("Se il download non parte, verifica di aver accettato la licenza con lo stesso account e di aver abilitato la lettura dei modelli con licenza.",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                                                TextButton(onClick={accessStep=1;token=""}){Text("Indietro")}
                                             }
                                             else->{
-                                                Text("Crea una chiave di accesso gratuita di sola lettura e incollala qui. Serve soltanto per scaricare il modello.",style=MaterialTheme.typography.bodyMedium)
-                                                OutlinedButton(onClick={startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://huggingface.co/settings/tokens/new?displayName=MDO-AI&tokenType=fineGrained&canReadGatedRepos=true")))},modifier=Modifier.fillMaxWidth()){Text("Crea chiave di accesso")}
-                                                OutlinedTextField(token,{token=it.take(260)},label={Text("Incolla la chiave")},visualTransformation=PasswordVisualTransformation(),singleLine=true,modifier=Modifier.fillMaxWidth())
-                                                Button(onClick={val key=token.trim();token="";ModelDownload.start(this@MainActivity,key)},enabled=token.trim().startsWith("hf_")&&!occupied,modifier=Modifier.fillMaxWidth()){Text("Scarica e attiva")}
-                                                TextButton(onClick={accessStep=0;token=""}){Text("Indietro")}
-                                                if(download.needsAccess)Text("L'accesso deve essere autorizzato anche per i modelli con licenza.",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                                                Text("Scarica senza chiave",fontWeight=FontWeight.SemiBold)
+                                                Text("Dopo aver accettato la licenza, apri il download nel browser. Attendi che termini, torna qui e scegli il file .litertlm dalla cartella Download.",style=MaterialTheme.typography.bodyMedium,color=colors.onSurfaceVariant)
+                                                Button(onClick={startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(LocalEngine.modelPage+"/resolve/main/"+LocalEngine.modelName+"?download=true")))},modifier=Modifier.fillMaxWidth()){Text("Scarica nel browser")}
+                                                OutlinedButton(onClick={picker.launch(arrayOf("*/*"))},enabled=!occupied,modifier=Modifier.fillMaxWidth()){Text("Seleziona file scaricato")}
+                                                TextButton(onClick={accessStep=0}){Text("Torna alla licenza")}
                                             }
                                         }
+                                        if(accessStep!=3)TextButton(onClick={accessStep=3;token=""},modifier=Modifier.fillMaxWidth()){Text("Preferisco scaricare senza chiave")}
                                     }
                                     else->Button(onClick={status="";ModelDownload.start(this@MainActivity,"")},enabled=!occupied,modifier=Modifier.fillMaxWidth()){Text("Scarica modello")}
                                 }
