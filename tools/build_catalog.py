@@ -3,6 +3,10 @@ import hashlib,json,os,re,subprocess,tempfile,pathlib,urllib.request,datetime,sy
 import base64,io,zipfile,struct,html
 from PIL import Image
 import cairosvg
+from importlib.machinery import SourceFileLoader
+native=SourceFileLoader('native_icon',str(pathlib.Path(__file__).resolve().parent/'icon-renderer'/'render.py')).load_module()
+render_native=native.render_native
+valid_icon=native.valid_icon
 
 def icon_png(data):
     with Image.open(io.BytesIO(data)) as im:
@@ -102,7 +106,7 @@ for spec in json.loads((ROOT/'apps.json').read_text()):
             if not label:continue
             digest=asset.get('digest') or ''; sha=digest.removeprefix('sha256:'); url=asset['browser_download_url']; size=asset['size']
             assert re.fullmatch('[a-f0-9]{64}',sha) and 0<size<=500_000_000 and url.startswith(f'https://github.com/mdo-video/{repo}/releases/download/') and url.endswith('.apk')
-            if (repo,url,sha) in cache and 'icon' in cache[(repo,url,sha)]:
+            if (repo,url,sha) in cache and cache[(repo,url,sha)].get('icon_method')=='android-v1' and valid_icon(cache[(repo,url,sha)].get('icon','')):
                 fresh.append(cache[(repo,url,sha)]);continue
             with tempfile.TemporaryDirectory() as td:
                 file=pathlib.Path(td)/'app.apk'; h=hashlib.sha256();n=0
@@ -119,22 +123,30 @@ for spec in json.loads((ROOT/'apps.json').read_text()):
                 prior=next((x for x in old if x['repo']==repo and x['package']==pkg),None)
                 if prior and (code<prior['code'] or signers[0].lower()!=prior['signer'] or (code==prior['code'] and sha!=prior['sha256'])):
                     print(f'::warning::{repo}: downgrade, firma modificata o build diversa con stesso versionCode; conservato catalogo precedente');fresh.append(prior);continue
-                icon=''
-                try:icon=extract_icon(file,badge)
-                except Exception as exc:print(f'::warning::{repo}: icon extraction: {str(exc)[:120]}')
-                if not icon:print(f'::warning::{repo}: no supported original launcher icon in {name}')
-                fresh.append(dict(name=label,repo=repo,package=pkg,code=code,version=version,target=int(target.group(1)),min=int(minimum.group(1)),bytes=size,sha256=sha,signer=signers[0].lower(),url=url,notes=(release.get('body') or '')[:3000],icon=icon))
+                icon=render_native(file)
+                assert valid_icon(icon),f'{name}: Android non ha restituito una icona valida'
+                print(f'{label}: icona Android originale verificata')
+                fresh.append(dict(name=label,repo=repo,package=pkg,code=code,version=version,target=int(target.group(1)),min=int(minimum.group(1)),bytes=size,sha256=sha,signer=signers[0].lower(),url=url,notes=(release.get('body') or '')[:3000],icon=icon,icon_method='android-v1'))
         if not fresh:raise RuntimeError('nessun APK compatibile')
         apps.extend(fresh)
     except Exception as e:
         print(f'::warning::{repo}: {str(e)[:200]}')
-        apps.extend(x for x in old if x['repo']==repo)
+        previous=[x for x in old if x['repo']==repo]
+        # Never silently replace a previously published app with an empty icon.
+        if previous and any(not valid_icon(x.get('icon','')) for x in previous):
+            raise RuntimeError(f'{repo}: impossibile recuperare tutte le icone originali; pubblicazione bloccata') from e
+        if not previous and fresh:
+            raise RuntimeError(f'{repo}: estrazione incompleta; pubblicazione bloccata') from e
+        apps.extend(previous)
 unique={}
 for a in apps:
     if a['package'] in unique and a!=unique[a['package']]:
         print('::warning::package duplicato, variante esclusa: '+a['package']);continue
     unique[a['package']]=a
 assert unique, 'Catalogo vuoto: non pubblicare'
+missing=[a['name'] for a in unique.values() if not valid_icon(a.get('icon',''))]
+assert not missing, 'Icone originali mancanti: '+', '.join(missing)
+assert {x['package'] for x in old}.issubset(unique), 'Applicazioni precedenti mancanti: non pubblicare'
 assert any(a['repo']=='MDO-App-Store' for a in unique.values()),'Store non presente: non pubblicare'
 OUT.write_text(json.dumps({'schema':1,'generated':datetime.datetime.now(datetime.timezone.utc).isoformat(),'apps':list(unique.values())},ensure_ascii=False,indent=2)+'\n')
 print(f'Catalogo: {len(unique)} applicazioni verificate')

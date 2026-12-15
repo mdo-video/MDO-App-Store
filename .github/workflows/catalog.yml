@@ -19,8 +19,20 @@ jobs:
           java-version: '17'
       - uses: android-actions/setup-android@v4
         with:
-          packages: 'build-tools;36.0.0'
-      - env:
-          GH_TOKEN: ${{ github.token }}
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+      - name: Abilita accelerazione KVM
         run: |
-          if gh release view --json tagName >/dev/null 2>&1; then bash tools/publish_catalog.sh; else echo "In attesa della prima release firmata"; fi
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Renderizza icone Android e pubblica catalogo
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash tools/publish_catalog.sh

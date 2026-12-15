@@ -8,6 +8,8 @@ if gh release view catalog-v1 >/dev/null 2>&1; then
 fi
 python3 -m venv "$TMP/icon-venv"
 "$TMP/icon-venv/bin/python" -m pip install --disable-pip-version-check Pillow==11.3.0 CairoSVG==2.8.2
+bash tools/icon-renderer/build.sh "$TMP/icon-renderer.apk"
+adb install -r "$TMP/icon-renderer.apk"
 "$TMP/icon-venv/bin/python" tools/build_catalog.py "$TMP/new.json" "$TMP/catalog.json"
 mv "$TMP/new.json" "$TMP/catalog.json"
 if gh release view catalog-v1 >/dev/null 2>&1; then
