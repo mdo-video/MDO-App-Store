@@ -1,5 +1,89 @@
 """Build catalog from stable public GitHub releases with verified APK metadata."""
 import hashlib,json,os,re,subprocess,tempfile,pathlib,urllib.request,datetime,sys
+import base64,io,zipfile,struct,html
+from PIL import Image
+import cairosvg
+
+def icon_png(data):
+    with Image.open(io.BytesIO(data)) as im:
+        if im.width>2048 or im.height>2048: return ''
+        im=im.convert('RGBA')
+        im.thumbnail((96,96),Image.Resampling.LANCZOS)
+        canvas=Image.new('RGBA',(96,96))
+        canvas.alpha_composite(im,((96-im.width)//2,(96-im.height)//2))
+        out=io.BytesIO()
+        canvas.save(out,format='PNG',optimize=True)
+        if out.tell()>40000: return ''
+        return base64.b64encode(out.getvalue()).decode('ascii')
+
+def vector_png(apk,name):
+    # AAPT decodes compiled Android vector XML. Only simple, self-contained
+    # paths are rendered; unsupported resources fall back to another icon.
+    dump=subprocess.check_output([AAPT,'dump','xmltree',str(apk),name],text=True,stderr=subprocess.DEVNULL)
+    if not re.search(r'E: vector\b',dump) or re.search(r'E: (group|clip-path|gradient|aapt:attr)\b',dump):return ''
+    attrs={};paths=[];root=None
+    for line in dump.splitlines():
+        element=re.search(r'E: (\S+)',line)
+        if element:
+            if element[1]=='vector':root={};attrs=root
+            elif element[1]=='path':attrs={};paths.append(attrs)
+            else:attrs={}
+        match=re.search(r'A: android:(\w+)(?:\(0x[0-9a-f]+\))?=(.*)',line)
+        if match:attrs[match[1]]=match[2].strip()
+    if not root or not paths:return ''
+    def num(raw,default):
+        if not raw:return default
+        match=re.search(r'\(type 0x04\)0x([0-9a-f]+)',raw)
+        if match:return struct.unpack('>f',bytes.fromhex(match[1].zfill(8)))[0]
+        return float(raw.split()[0].strip('"'))
+    def color(raw):
+        match=re.search(r'\(type 0x1[cd ef]\)0x([0-9a-f]+)',raw or '')
+        if not match:
+            match=re.search(r'\(type 0x1[c-f]\)0x([0-9a-f]+)',raw or '')
+        if not match:raise ValueError('unsupported vector color')
+        val=match[1].zfill(8)
+        return '#'+val[-6:],int(val[:2],16)/255
+    w=num(root.get('viewportWidth'),0);h=num(root.get('viewportHeight'),0)
+    if not (0<w<=1000 and 0<h<=1000):return ''
+    svg=[f'<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 {w} {h}">']
+    for path in paths:
+        d=re.match(r'"([^"]+)"',path.get('pathData',''))
+        if not d:return ''
+        if any(k in path for k in ('trimPathStart','trimPathEnd','trimPathOffset')):return ''
+        fill,alpha=color(path['fillColor']) if 'fillColor' in path else ('none',1)
+        a=alpha*num(path.get('fillAlpha'),1)
+        stroke,sa=color(path['strokeColor']) if 'strokeColor' in path else ('none',1)
+        sw=num(path.get('strokeWidth'),0)
+        svg.append(f'<path d="{html.escape(d[1],quote=True)}" fill="{fill}" fill-opacity="{a}" stroke="{stroke}" stroke-opacity="{sa*num(path.get("strokeAlpha"),1)}" stroke-width="{sw}"/>')
+    svg.append('</svg>')
+    return icon_png(cairosvg.svg2png(bytestring=''.join(svg).encode(),output_width=96,output_height=96))
+
+def extract_icon(apk,badge):
+    declared=re.findall(r"^application-icon-(\d+):'([^']+)'",badge,re.M)
+    declared=[name for _,name in sorted(declared,key=lambda x:int(x[0]),reverse=True)]
+    general=re.search(r"^application:.*?icon='([^']+)'",badge,re.M)
+    if general:declared.append(general[1])
+    with zipfile.ZipFile(apk) as z:
+        names=z.namelist()
+        base={pathlib.PurePosixPath(n).stem for n in declared}
+        if not base:return ''
+        matching=[n for n in names if n.startswith('res/') and pathlib.PurePosixPath(n).stem in base and not re.search(r'-v(?:2[6-9]|3\d)(?:/|-)',n)]
+        raster=lambda n:n.lower().endswith(('.png','.webp','.jpg','.jpeg'))
+        candidates=list(dict.fromkeys(declared+matching))
+        for name in sorted((n for n in candidates if raster(n) and n in names),key=lambda n:z.getinfo(n).file_size,reverse=True):
+            try:
+                if z.getinfo(name).file_size>2_000_000:continue
+                data=icon_png(z.read(name))
+                if data:return data
+            except Exception:continue
+        for name in candidates:
+            if not name.endswith('.xml') or name not in names:continue
+            try:
+                data=vector_png(apk,name)
+                if data:return data
+            except Exception:continue
+    return ''
+
 ROOT=pathlib.Path(__file__).resolve().parent
 OUT=pathlib.Path(sys.argv[1] if len(sys.argv)>1 else 'catalog.json')
 PREV=pathlib.Path(sys.argv[2]) if len(sys.argv)>2 else OUT
@@ -18,7 +102,7 @@ for spec in json.loads((ROOT/'apps.json').read_text()):
             if not label:continue
             digest=asset.get('digest') or ''; sha=digest.removeprefix('sha256:'); url=asset['browser_download_url']; size=asset['size']
             assert re.fullmatch('[a-f0-9]{64}',sha) and 0<size<=500_000_000 and url.startswith(f'https://github.com/mdo-video/{repo}/releases/download/') and url.endswith('.apk')
-            if (repo,url,sha) in cache:
+            if (repo,url,sha) in cache and 'icon' in cache[(repo,url,sha)]:
                 fresh.append(cache[(repo,url,sha)]);continue
             with tempfile.TemporaryDirectory() as td:
                 file=pathlib.Path(td)/'app.apk'; h=hashlib.sha256();n=0
@@ -35,7 +119,11 @@ for spec in json.loads((ROOT/'apps.json').read_text()):
                 prior=next((x for x in old if x['repo']==repo and x['package']==pkg),None)
                 if prior and (code<prior['code'] or signers[0].lower()!=prior['signer'] or (code==prior['code'] and sha!=prior['sha256'])):
                     print(f'::warning::{repo}: downgrade, firma modificata o build diversa con stesso versionCode; conservato catalogo precedente');fresh.append(prior);continue
-                fresh.append(dict(name=label,repo=repo,package=pkg,code=code,version=version,target=int(target.group(1)),min=int(minimum.group(1)),bytes=size,sha256=sha,signer=signers[0].lower(),url=url,notes=(release.get('body') or '')[:3000]))
+                icon=''
+                try:icon=extract_icon(file,badge)
+                except Exception as exc:print(f'::warning::{repo}: icon extraction: {str(exc)[:120]}')
+                if not icon:print(f'::warning::{repo}: no supported original launcher icon in {name}')
+                fresh.append(dict(name=label,repo=repo,package=pkg,code=code,version=version,target=int(target.group(1)),min=int(minimum.group(1)),bytes=size,sha256=sha,signer=signers[0].lower(),url=url,notes=(release.get('body') or '')[:3000],icon=icon))
         if not fresh:raise RuntimeError('nessun APK compatibile')
         apps.extend(fresh)
     except Exception as e:

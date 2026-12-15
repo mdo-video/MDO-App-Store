@@ -122,12 +122,23 @@ class MainActivity:ComponentActivity(){
                                             val action=when{pending&&status.startsWith("Conferma Android")->"Conferma";pending->"Attendi";!Store.compatible(e)->"Non compatibile";active->"Attendi";info==null->"Installa";isUpdate&&auto&&Store.enabled(this@MainActivity,e)&&Store.silentEligible(this@MainActivity,e)->"In coda";isUpdate->"Aggiorna";else->"Apri"}
                                             if(index>0)HorizontalDivider(Modifier.padding(horizontal=12.dp),color=colors.outlineVariant.copy(alpha=.55f))
                                             Row(Modifier.fillMaxWidth().clickable{selected=e}.heightIn(min=70.dp).padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
-                                                val bitmap=remember(e.pkg,info?.versionName){runCatching{packageManager.getApplicationIcon(e.pkg).toBitmap(96,96).asImageBitmap()}.getOrNull()}
+                                                val bitmap=remember(e.pkg,info?.versionName,e.icon){
+                                                    val native=if(info!=null)runCatching{packageManager.getApplicationIcon(e.pkg).toBitmap(96,96).asImageBitmap()}.getOrNull() else null
+                                                    native?:runCatching{
+                                                        if(e.icon.isBlank())null else {
+                                                            val bytes=android.util.Base64.decode(e.icon,android.util.Base64.DEFAULT)
+                                                            val opts=android.graphics.BitmapFactory.Options().apply{inJustDecodeBounds=true}
+                                                            android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size,opts)
+                                                            if(opts.outWidth !in 1..96||opts.outHeight !in 1..96)null
+                                                            else android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size)?.asImageBitmap()
+                                                        }
+                                                    }.getOrNull()
+                                                }
                                                 if(bitmap!=null)Image(bitmap,null,Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)))else Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(colors.primaryContainer),contentAlignment=Alignment.Center){Text(e.name.take(2).uppercase(),fontWeight=FontWeight.Bold,color=colors.onPrimaryContainer)}
                                                 Spacer(Modifier.width(10.dp))
                                                 Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)){
                                                     Text(e.name,style=MaterialTheme.typography.titleSmall,fontWeight=FontWeight.SemiBold,maxLines=2,overflow=TextOverflow.Ellipsis)
-                                                    Text(if(active||pending)status.take(80) else if(info==null)"v"+e.version+" · "+e.bytes/1_000_000+" MB" else if(isUpdate&&tab==1)"v"+info.versionName+" → "+e.version else if(isUpdate)"Aggiornamento disponibile" else "v"+info.versionName,style=MaterialTheme.typography.bodySmall,color=if(isUpdate)colors.primary else colors.onSurfaceVariant,maxLines=2,overflow=TextOverflow.Ellipsis)
+                                                    Text(if(active||pending)status.take(80) else if(info==null)"v"+e.version+" · "+(if(e.bytes<1_000_000)"${(e.bytes+999)/1000} KB" else "${e.bytes/1_000_000} MB") else if(isUpdate&&tab==1)"v"+info.versionName+" → "+e.version else if(isUpdate)"Aggiornamento disponibile" else "v"+info.versionName,style=MaterialTheme.typography.bodySmall,color=if(isUpdate)colors.primary else colors.onSurfaceVariant,maxLines=2,overflow=TextOverflow.Ellipsis)
                                                 }
                                                 Spacer(Modifier.width(6.dp))
                                                 val perform:()->Unit={

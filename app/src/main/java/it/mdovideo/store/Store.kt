@@ -20,9 +20,9 @@ import java.net.URL
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
-internal data class Entry(val name:String,val repo:String,val pkg:String,val version:String,val code:Long,val target:Int,val min:Int,val bytes:Long,val sha:String,val signer:String,val url:String,val notes:String) {
+internal data class Entry(val name:String,val repo:String,val pkg:String,val version:String,val code:Long,val target:Int,val min:Int,val bytes:Long,val sha:String,val signer:String,val url:String,val notes:String,val icon:String) {
     companion object {
-        fun read(o:JSONObject)=Entry(o.getString("name"),o.getString("repo"),o.getString("package"),o.getString("version"),o.getLong("code"),o.getInt("target"),o.getInt("min"),o.getLong("bytes"),o.getString("sha256"),o.getString("signer"),o.getString("url"),o.optString("notes"))
+        fun read(o:JSONObject)=Entry(o.getString("name"),o.getString("repo"),o.getString("package"),o.getString("version"),o.getLong("code"),o.getInt("target"),o.getInt("min"),o.getLong("bytes"),o.getString("sha256"),o.getString("signer"),o.getString("url"),o.optString("notes"),o.optString("icon").takeIf{it.length<=54000}.orEmpty())
     }
 }
 internal object Store {
@@ -52,7 +52,7 @@ internal object Store {
         val conn=URL(catalogUrl).openConnection() as HttpURLConnection
         conn.connectTimeout=15000;conn.readTimeout=20000
         try{
-            val raw=conn.inputStream.use{input->val out=java.io.ByteArrayOutputStream();val b=ByteArray(8192);while(true){val n=input.read(b);if(n<0)break;require(out.size()+n<=1_000_000);out.write(b,0,n)};out.toByteArray()}
+            val raw=conn.inputStream.use{input->val out=java.io.ByteArrayOutputStream();val b=ByteArray(8192);while(true){val n=input.read(b);if(n<0)break;require(out.size()+n<=4_000_000);out.write(b,0,n)};out.toByteArray()}
             val entries=parse(raw.toString(Charsets.UTF_8));require(entries.isNotEmpty())
             val af=android.util.AtomicFile(catalogFile(c));val stream=af.startWrite()
             try{stream.write(raw);af.finishWrite(stream)}catch(e:Exception){af.failWrite(stream);throw e}
