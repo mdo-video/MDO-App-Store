@@ -151,7 +151,7 @@ internal object Store {
         WorkManager.getInstance(c).enqueueUniqueWork("install-batch",ExistingWorkPolicy.KEEP,w)
     }
     @Synchronized fun installBatch(c:Context,entries:List<Entry>,stopped:()->Boolean){
-        if(Build.VERSION.SDK_INT<29){entries.forEach{install(c,it,false,stopped)};return}
+        if(Build.VERSION.SDK_INT<29){entries.forEach{install(c,it,false,stopped=stopped)};return}
         require(c.packageManager.canRequestPackageInstalls()){"Autorizza installazione app"}
         val pi=c.packageManager.packageInstaller
         val params=PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply{
@@ -167,7 +167,7 @@ internal object Store {
                 if(stopped())error("Aggiornamento annullato")
                 if(!update(c,e)||sessionPending(c,e.pkg))continue
                 try{
-                    install(c,e,false,stopped,parent)
+                    install(c,e,false,parent,stopped)
                     if(pi.mySessions.any{it.appPackageName==e.pkg&&it.parentSessionId==parent})staged.add(e)
                 }catch(ex:Exception){status(c,e.pkg,ex.message?:"Preparazione non riuscita")}
             }
@@ -184,7 +184,7 @@ internal object Store {
             if(!committed){runCatching{pi.abandonSession(parent)};staged.forEach{prefs(c).edit().remove("batch:"+it.pkg).apply();status(c,it.pkg,"Aggiornamento da riprendere")}}
         }
     }
-    @Synchronized fun install(c:Context,e:Entry,automatic:Boolean,stopped:()->Boolean,parent:Int=-1){
+    @Synchronized fun install(c:Context,e:Entry,automatic:Boolean,parent:Int=-1,stopped:()->Boolean){
         require(compatible(e)){"Android non compatibile"}
         require(c.packageManager.canRequestPackageInstalls()){ "Abilita installazione app da questa fonte" }
         val installed=info(c,e.pkg)
