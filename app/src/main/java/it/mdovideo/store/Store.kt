@@ -29,7 +29,7 @@ internal object Store {
     const val catalogUrl="https://github.com/mdo-video/MDO-App-Store/releases/download/catalog-v1/catalog.json"
     private val repos=setOf("Rifornimento","PromptBox","Acqua","MDO-Skip","Share","Silent","MotionCues","Vicino","Doppia","KelvinMeter","Dimmer","Booth","ClaudeChat","TorchTest","DriveBridge","Torcia","BoothDedicheTV","BoothDediche-Android-8","MDO-App-Store")
     fun prefs(c:Context)=c.getSharedPreferences("mdo-store",Context.MODE_PRIVATE)
-    fun auto(c:Context)=prefs(c).getBoolean("auto",false)
+    fun auto(c:Context)=prefs(c).getBoolean("auto",true)
     fun wifi(c:Context)=prefs(c).getBoolean("wifi",true)
     fun enabled(c:Context,e:Entry)=prefs(c).getBoolean("enable:"+e.pkg,true)
     fun msg(c:Context,pkg:String)=prefs(c).getString("status:"+pkg,"").orEmpty()
@@ -66,11 +66,42 @@ internal object Store {
     fun update(c:Context,e:Entry)=info(c,e.pkg)?.let{code(it)<e.code}==true
     fun compatible(e:Entry)=Build.VERSION.SDK_INT>=e.min
     fun sessionPending(c:Context,pkg:String)=c.packageManager.packageInstaller.mySessions.any{it.appPackageName==pkg}
+    private fun autoConstraints(c:Context)=Constraints.Builder().setRequiredNetworkType(if(wifi(c))NetworkType.UNMETERED else NetworkType.CONNECTED).setRequiresBatteryNotLow(true).build()
     fun setSchedule(c:Context){
         val wm=WorkManager.getInstance(c)
-        if(!auto(c)){wm.cancelUniqueWork("automatic");return}
-        val constraints=Constraints.Builder().setRequiredNetworkType(if(wifi(c))NetworkType.UNMETERED else NetworkType.CONNECTED).setRequiresBatteryNotLow(true).setRequiresDeviceIdle(true).build()
-        wm.enqueueUniquePeriodicWork("automatic",ExistingPeriodicWorkPolicy.UPDATE,PeriodicWorkRequestBuilder<AutoWorker>(30,TimeUnit.MINUTES).setConstraints(constraints).build())
+        if(!auto(c)){wm.cancelUniqueWork("automatic");wm.cancelUniqueWork("automatic-now");return}
+        val constraints=autoConstraints(c)
+        wm.enqueueUniquePeriodicWork("automatic",ExistingPeriodicWorkPolicy.UPDATE,PeriodicWorkRequestBuilder<AutoWorker>(15,TimeUnit.MINUTES).setConstraints(constraints).build())
+        checkNow(c)
+    }
+    fun checkNow(c:Context){
+        if(!auto(c))return
+        WorkManager.getInstance(c).enqueueUniqueWork("automatic-now",ExistingWorkPolicy.KEEP,OneTimeWorkRequestBuilder<AutoWorker>().setConstraints(autoConstraints(c)).build())
+    }
+    fun silentEligible(c:Context,e:Entry):Boolean{
+        if(Build.VERSION.SDK_INT<31)return false
+        val minimumTarget=when{
+            Build.VERSION.SDK_INT>=37->35
+            Build.VERSION.SDK_INT>=36->34
+            Build.VERSION.SDK_INT>=35->33
+            Build.VERSION.SDK_INT>=34->31
+            Build.VERSION.SDK_INT>=33->30
+            else->29
+        }
+        if(e.target<minimumTarget)return false
+        if(e.pkg==c.packageName)return true
+        return runCatching{
+            val source=c.packageManager.getInstallSourceInfo(e.pkg)
+            val owner=if(Build.VERSION.SDK_INT>=34)source.updateOwnerPackageName else null
+            (owner?:source.installingPackageName)==c.packageName
+        }.getOrDefault(false)
+    }
+    fun uninstall(c:Context,e:Entry){
+        require(e.pkg!=c.packageName){"Lo store si può rimuovere dalle impostazioni Android"}
+        require(info(c,e.pkg)!=null){"App non installata"}
+        require(!sessionPending(c,e.pkg)){"Attendi la conclusione dell'aggiornamento"}
+        WorkManager.getInstance(c).cancelUniqueWork("install:"+e.pkg)
+        c.startActivity(Intent(Intent.ACTION_DELETE,android.net.Uri.parse("package:"+e.pkg)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
     fun request(c:Context,e:Entry){
         status(c,e.pkg,"In coda…")
@@ -82,7 +113,8 @@ internal object Store {
         require(c.packageManager.canRequestPackageInstalls()){ "Abilita installazione app da questa fonte" }
         val installed=info(c,e.pkg)
         if(installed!=null&&code(installed)>=e.code){status(c,e.pkg,"Aggiornata");return}
-        if(automatic&&(installed==null||!auto(c)||!enabled(c,e)||c.getSystemService(PowerManager::class.java).isInteractive))return
+        if(automatic&&(installed==null||!auto(c)||!enabled(c,e)))return
+        if(automatic&&!silentEligible(c,e)){status(c,e.pkg,"Prima conferma Android necessaria");return}
         if(sessionPending(c,e.pkg)){status(c,e.pkg,"Installazione o conferma già in attesa");return}
         if(installed!=null)require(signers(installed)==setOf(e.signer)){"Firma diversa: aggiornamento bloccato, nessun dato cancellato"}
         val tmp=File.createTempFile("mdo-apk-",".apk",c.cacheDir)
@@ -95,16 +127,20 @@ internal object Store {
             require(total==e.bytes && md.digest().joinToString(""){"%02x".format(it)}==e.sha){"Integrità APK non valida"}
             val apk=c.packageManager.getPackageArchiveInfo(tmp.absolutePath,if(Build.VERSION.SDK_INT>=28)PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES)?:error("APK non leggibile")
             require(apk.packageName==e.pkg&&code(apk)==e.code&&signers(apk)==setOf(e.signer)){"Identità, versione o firma APK non valida"}
-            if(stopped()||(automatic&&(!auto(c)||!enabled(c,e)||c.getSystemService(PowerManager::class.java).isInteractive))){status(c,e.pkg,"Rimandato");return}
+            if(stopped()||(automatic&&(!auto(c)||!enabled(c,e)||info(c,e.pkg)==null||!silentEligible(c,e)))){status(c,e.pkg,"Rimandato");return}
+            val current=info(c,e.pkg)
+            if(current!=null&&code(current)>=e.code){status(c,e.pkg,"Aggiornata");return}
+            if(current!=null)require(signers(current)==setOf(e.signer)){"Firma installata cambiata"}
+            if(automatic&&current==null)return
             val pi=c.packageManager.packageInstaller
             val params=PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply{
                 setAppPackageName(e.pkg);setSize(e.bytes)
-                if(Build.VERSION.SDK_INT>=31)setRequireUserAction(if(installed!=null)PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED else PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
+                if(Build.VERSION.SDK_INT>=31)setRequireUserAction(if(current!=null)PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED else PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
                 if(Build.VERSION.SDK_INT>=33)setPackageSource(PackageInstaller.PACKAGE_SOURCE_STORE)
             }
             sessionId=pi.createSession(params)
             pi.openSession(sessionId).use{s->tmp.inputStream().use{input->s.openWrite("base.apk",0,e.bytes).use{out->input.copyTo(out);s.fsync(out)}}
-                val result=Intent(c,InstallResult::class.java).putExtra("pkg",e.pkg).putExtra("version",e.code)
+                val result=Intent(c,InstallResult::class.java).putExtra("pkg",e.pkg).putExtra("version",e.code).putExtra("automatic",automatic)
                 val pending=PendingIntent.getBroadcast(c,sessionId,result,PendingIntent.FLAG_UPDATE_CURRENT or (if(Build.VERSION.SDK_INT>=31)PendingIntent.FLAG_MUTABLE else 0))
                 status(c,e.pkg,"Installazione richiesta…");s.commit(pending.intentSender)
             };sessionId=-1
@@ -117,11 +153,10 @@ class ManualWorker(c:Context,p:WorkerParameters):Worker(c,p){override fun doWork
 }}
 class AutoWorker(c:Context,p:WorkerParameters):Worker(c,p){override fun doWork():Result{
     val c=applicationContext;if(!Store.auto(c))return Result.success()
-    if(Build.VERSION.SDK_INT>=33&&c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)return Result.success()
     val entries=try{Store.refresh(c)}catch(e:Exception){return Result.retry()}
-    if(!c.packageManager.canRequestPackageInstalls()||c.getSystemService(PowerManager::class.java).isInteractive)return Result.success()
-    for(e in entries.filter{Store.update(c,it)&&Store.enabled(c,it)&&Store.compatible(it)&&!Store.sessionPending(c,it.pkg)}){
-        if(isStopped||!Store.auto(c)||c.getSystemService(PowerManager::class.java).isInteractive)break
+    if(!c.packageManager.canRequestPackageInstalls())return Result.success()
+    for(e in entries.filter{Store.update(c,it)&&Store.enabled(c,it)&&Store.compatible(it)&&!Store.sessionPending(c,it.pkg)}.sortedBy{it.pkg==c.packageName}){
+        if(isStopped||!Store.auto(c))break
         if(Store.prefs(c).getLong("declined:"+e.pkg,-1)==e.code)continue
         try{Store.install(c,e,true){isStopped}}catch(ex:Exception){Store.status(c,e.pkg,ex.message?:"Errore aggiornamento")}
     };return Result.success()
@@ -138,9 +173,11 @@ class InstallResult:BroadcastReceiver(){
             val action=PendingIntent.getActivity(c,id,confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             confirmations[pkg]=action
             runCatching { nm.notify(id,Notification.Builder(c,"updates").setSmallIcon(R.drawable.store_icon).setContentTitle("Conferma aggiornamento MDO").setContentText(pkg).setContentIntent(action).setAutoCancel(true).build()) }
-            if(MainActivity.visible)runCatching{c.startActivity(confirm)}
+            if(MainActivity.visible&&!i.getBooleanExtra("automatic",false))runCatching{c.startActivity(confirm)}
         }
         PackageInstaller.STATUS_SUCCESS->{confirmations.remove(pkg);Store.status(c,pkg,"Installata · aggiornata");nm.cancel(id);Store.prefs(c).edit().remove("declined:"+pkg).apply()}
-        else->{confirmations.remove(pkg);Store.status(c,pkg,"Installazione non riuscita o annullata: "+i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty().take(180));Store.prefs(c).edit().putLong("declined:"+pkg,i.getLongExtra("version",-1)).apply();nm.cancel(id)}
+        else->{confirmations.remove(pkg);Store.status(c,pkg,"Installazione non riuscita o annullata: "+i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty().take(180));if(status==PackageInstaller.STATUS_FAILURE_ABORTED)Store.prefs(c).edit().putLong("declined:"+pkg,i.getLongExtra("version",-1)).apply();nm.cancel(id)}
     }
 }}
+
+class StoreReplaced:BroadcastReceiver(){override fun onReceive(c:Context,i:Intent){if(i.action==Intent.ACTION_MY_PACKAGE_REPLACED)Store.setSchedule(c)}}

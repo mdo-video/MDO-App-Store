@@ -54,7 +54,7 @@ class MainActivity:ComponentActivity(){
         var entries by remember{mutableStateOf(Store.cached(this))};var refreshing by remember{mutableStateOf(false)};var warning by remember{mutableStateOf("")}
         var tab by remember{mutableIntStateOf(0)};var theme by remember{mutableIntStateOf(prefs.getInt("theme",0))};var auto by remember{mutableStateOf(Store.auto(this))};var wifi by remember{mutableStateOf(Store.wifi(this))};var tick by remember{mutableIntStateOf(0)}
         var query by remember{mutableStateOf("")};var selected by remember{mutableStateOf<Entry?>(null)};var filter by remember{mutableIntStateOf(0)}
-        fun refresh(){if(refreshing)return;refreshing=true;warning="";scope.launch{val result=withContext(Dispatchers.IO){runCatching{Store.refresh(this@MainActivity)}};result.onSuccess{entries=it}.onFailure{warning=if(entries.isEmpty())"Catalogo non disponibile. Serve la prima pubblicazione." else "Mostro l'ultima copia salvata."};refreshing=false;tick++}}
+        fun refresh(){if(refreshing)return;refreshing=true;warning="";scope.launch{val result=withContext(Dispatchers.IO){runCatching{Store.refresh(this@MainActivity)}};result.onSuccess{entries=it;Store.checkNow(this@MainActivity)}.onFailure{warning=if(entries.isEmpty())"Catalogo non disponibile. Serve la prima pubblicazione." else "Mostro l'ultima copia salvata."};refreshing=false;tick++}}
         LaunchedEffect(Unit){refresh();while(true){delay(1200);tick++}}
         val installed=remember(tick,entries){entries.associateWith{Store.info(this,it.pkg)}}
         val updates=entries.filter{e->installed[e]?.let{Store.code(it)<e.code}==true}
@@ -119,7 +119,7 @@ class MainActivity:ComponentActivity(){
                                         list.forEachIndexed{index,e->
                                             val info=installed[e];val status=Store.msg(this@MainActivity,e.pkg);val pending=Store.sessionPending(this@MainActivity,e.pkg);val isUpdate=info!=null&&Store.code(info)<e.code
                                             val active=status.startsWith("Download")||status.startsWith("In coda")||status.startsWith("Installazione richiesta")
-                                            val action=when{pending->"Conferma";!Store.compatible(e)->"Non compatibile";active->"Attendi";info==null->"Installa";isUpdate->"Aggiorna";else->"Apri"}
+                                            val action=when{pending&&status.startsWith("Conferma Android")->"Conferma";pending->"Attendi";!Store.compatible(e)->"Non compatibile";active->"Attendi";info==null->"Installa";isUpdate&&auto&&Store.enabled(this@MainActivity,e)&&Store.silentEligible(this@MainActivity,e)->"In coda";isUpdate->"Aggiorna";else->"Apri"}
                                             if(index>0)HorizontalDivider(Modifier.padding(horizontal=12.dp),color=colors.outlineVariant.copy(alpha=.55f))
                                             Row(Modifier.fillMaxWidth().clickable{selected=e}.heightIn(min=70.dp).padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
                                                 val bitmap=remember(e.pkg,info?.versionName){runCatching{packageManager.getApplicationIcon(e.pkg).toBitmap(96,96).asImageBitmap()}.getOrNull()}
@@ -136,8 +136,9 @@ class MainActivity:ComponentActivity(){
                                                     else if(!packageManager.canRequestPackageInstalls())authorize()
                                                     else{notificationPermission();Store.request(this@MainActivity,e);tick++}
                                                 }
+                                                if(info!=null&&e.pkg!=packageName){IconButton(onClick={selected=e}){Icon(Icons.Default.MoreVert,"Opzioni "+e.name)}}
                                                 if(action=="Aggiorna"||action=="Installa"||action=="Conferma")Button(onClick=perform,enabled=Store.compatible(e),contentPadding=PaddingValues(horizontal=12.dp,vertical=8.dp)){Text(action,style=MaterialTheme.typography.labelMedium)}
-                                                else FilledTonalButton(onClick=perform,enabled=Store.compatible(e)&&!active,contentPadding=PaddingValues(horizontal=12.dp,vertical=8.dp)){Text(action,style=MaterialTheme.typography.labelMedium)}
+                                                else FilledTonalButton(onClick=perform,enabled=Store.compatible(e)&&!active&&action!="In coda"&&action!="Attendi",contentPadding=PaddingValues(horizontal=12.dp,vertical=8.dp)){Text(action,style=MaterialTheme.typography.labelMedium)}
                                             }
                                         }
                                     }
@@ -147,7 +148,7 @@ class MainActivity:ComponentActivity(){
                         }else{
                             item{FluidEngine.Panel(Modifier.fillMaxWidth(),20.dp){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
                                 Text("Aggiornamenti",style=MaterialTheme.typography.titleLarge)
-                                Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Aggiornamenti automatici");Text("Solo app già installate, a schermo spento",style=MaterialTheme.typography.bodySmall)};Switch(checked=auto,onCheckedChange={auto=it;prefs.edit().putBoolean("auto",it).apply();if(it)notificationPermission();Store.setSchedule(this@MainActivity)})}
+                                Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Aggiornamenti automatici");Text("App già installate, anche in background",style=MaterialTheme.typography.bodySmall)};Switch(checked=auto,onCheckedChange={auto=it;prefs.edit().putBoolean("auto",it).apply();if(it)notificationPermission();Store.setSchedule(this@MainActivity)})}
                                 Row(verticalAlignment=Alignment.CenterVertically){Text("Solo rete non a consumo",Modifier.weight(1f));Switch(checked=wifi,onCheckedChange={wifi=it;prefs.edit().putBoolean("wifi",it).apply();Store.setSchedule(this@MainActivity)})}
                                 OutlinedButton(onClick={authorize()},modifier=Modifier.fillMaxWidth()){Text(if(packageManager.canRequestPackageInstalls())"Autorizzazione installazione attiva" else "Autorizza installazione app")}
                                 OutlinedButton(onClick={notificationPermission()},modifier=Modifier.fillMaxWidth()){Text("Abilita notifiche installazione")}
@@ -162,6 +163,14 @@ class MainActivity:ComponentActivity(){
                 Text("Versione disponibile "+e.version+" · Android API "+e.min+"+")
                 val current=installed[e]
                 if(current!=null){Text("Installata: "+current.versionName);var appAuto by remember(e.pkg){mutableStateOf(Store.enabled(this@MainActivity,e))};Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Aggiornamenti automatici");Text("Per questa app",style=MaterialTheme.typography.bodySmall)};Switch(checked=appAuto,onCheckedChange={appAuto=it;prefs.edit().putBoolean("enable:"+e.pkg,it).apply();tick++})}}
+                if(current!=null&&e.pkg!=packageName){
+                    OutlinedButton(onClick={runCatching{Store.uninstall(this@MainActivity,e)}.onSuccess{selected=null}.onFailure{Store.status(this@MainActivity,e.pkg,it.message?:"Disinstallazione non disponibile")};tick++},
+                        enabled=!Store.sessionPending(this@MainActivity,e.pkg),modifier=Modifier.fillMaxWidth(),
+                        colors=ButtonDefaults.outlinedButtonColors(contentColor=colors.error)){
+                        Icon(Icons.Default.Delete,null);Spacer(Modifier.width(8.dp));Text("Disinstalla")
+                    }
+                    Text("Android chiederà conferma. La rimozione può cancellare i dati locali.",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                }
                 val lastStatus=Store.msg(this@MainActivity,e.pkg);if(lastStatus.isNotBlank())Text(lastStatus,style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
                 HorizontalDivider()
                 if(Store.sessionPending(this@MainActivity,e.pkg)){Text("Conferma l'installazione dalla notifica di sistema. Se non è più disponibile, annulla la sessione per riprovare.");OutlinedButton(onClick={packageManager.packageInstaller.mySessions.filter{it.appPackageName==e.pkg}.forEach{runCatching{packageManager.packageInstaller.abandonSession(it.sessionId)}};InstallResult.confirmations.remove(e.pkg);Store.status(this@MainActivity,e.pkg,"Sessione annullata · puoi riprovare");selected=null;tick++}){Text("Annulla sessione")}}
