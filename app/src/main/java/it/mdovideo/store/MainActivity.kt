@@ -60,6 +60,35 @@ class MainActivity:ComponentActivity(){
         startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+packageName)))
     }
     private fun notificationPermission(){if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS),200)}
+    private fun openApp(e:Entry):Boolean {
+        if(e.pkg==packageName)return true
+        // Every launch is initiated by the user's tap, never by a background worker.
+        val pm=packageManager
+        if(Store.info(this,e.pkg)==null){
+            android.widget.Toast.makeText(this,"App non installata",android.widget.Toast.LENGTH_SHORT).show()
+            return false
+        }
+        if(Build.VERSION.SDK_INT>=33){
+            if(runCatching{pm.getLaunchIntentSenderForPackage(e.pkg).sendIntent(this,0,null,null,null);true}.getOrDefault(false))return true
+        }
+        val intents=mutableListOf<Intent>()
+        runCatching{pm.getLaunchIntentForPackage(e.pkg)}.getOrNull()?.let{intents.add(it)}
+        runCatching{pm.getLeanbackLaunchIntentForPackage(e.pkg)}.getOrNull()?.let{intents.add(it)}
+        for(category in listOf(Intent.CATEGORY_LAUNCHER,Intent.CATEGORY_INFO,Intent.CATEGORY_LEANBACK_LAUNCHER)){
+            val query=Intent(Intent.ACTION_MAIN).addCategory(category).setPackage(e.pkg)
+            runCatching{pm.queryIntentActivities(query,0)}.getOrDefault(emptyList()).forEach{r->
+                val a=r.activityInfo
+                if(a.packageName==e.pkg&&a.exported&&a.enabled)intents.add(Intent(query).setClassName(a.packageName,a.name))
+            }
+        }
+        for(intent in intents){
+            if(runCatching{startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));true}.getOrDefault(false))return true
+        }
+        val message="Impossibile aprire "+e.name+": Android non espone un'attività avviabile"
+        Store.status(this,e.pkg,message)
+        android.widget.Toast.makeText(this,message,android.widget.Toast.LENGTH_LONG).show()
+        return false
+    }
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable private fun StoreScreen(){
         val scope=rememberCoroutineScope();val prefs=Store.prefs(this)
@@ -133,7 +162,7 @@ class MainActivity:ComponentActivity(){
                                             val active=status.startsWith("Download")||status.startsWith("In coda")||status.startsWith("Installazione richiesta")
                                             val action=when{pending&&status.startsWith("Conferma Android")->"Conferma";pending->"Attendi";!Store.compatible(e)->"Non compatibile";active->"Attendi";info==null->"Installa";isUpdate&&auto&&Store.enabled(this@MainActivity,e)&&Store.silentEligible(this@MainActivity,e)->"In coda";isUpdate->"Aggiorna";else->"Apri"}
                                             if(index>0)HorizontalDivider(Modifier.padding(horizontal=12.dp),color=colors.outlineVariant.copy(alpha=.55f))
-                                            Row(Modifier.fillMaxWidth().clickable{selected=e}.heightIn(min=70.dp).padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
+                                            Row(Modifier.fillMaxWidth().clickable{if(info!=null)openApp(e) else selected=e}.heightIn(min=70.dp).padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
                                                 val bitmap=remember(e.pkg,info?.versionName,e.icon){
                                                     val native=if(info!=null)runCatching{packageManager.getApplicationIcon(e.pkg).toBitmap(96,96).asImageBitmap()}.getOrNull() else null
                                                     native?:runCatching{
@@ -155,11 +184,11 @@ class MainActivity:ComponentActivity(){
                                                 Spacer(Modifier.width(6.dp))
                                                 val perform:()->Unit={
                                                     if(pending){val confirm=Store.confirmation(this@MainActivity,e.pkg);if(confirm!=null)runCatching{confirm.send()}.onFailure{selected=e}else selected=e}
-                                                    else if(action=="Apri"){packageManager.getLaunchIntentForPackage(e.pkg)?.let{startActivity(it)}?:run{selected=e}}
+                                                    else if(action=="Apri"){openApp(e)}
                                                     else if(!packageManager.canRequestPackageInstalls())authorize(listOf(e))
                                                     else{Store.request(this@MainActivity,e);tick++}
                                                 }
-                                                if(info!=null&&e.pkg!=packageName){IconButton(onClick={selected=e}){Icon(Icons.Default.MoreVert,"Opzioni "+e.name)}}
+                                                if(info!=null){IconButton(onClick={selected=e}){Icon(Icons.Default.MoreVert,"Opzioni "+e.name)}}
                                                 if(action=="Aggiorna"||action=="Installa"||action=="Conferma")Button(onClick=perform,enabled=Store.compatible(e),contentPadding=PaddingValues(horizontal=12.dp,vertical=8.dp)){Text(action,style=MaterialTheme.typography.labelMedium)}
                                                 else FilledTonalButton(onClick=perform,enabled=Store.compatible(e)&&!active&&action!="In coda"&&action!="Attendi",contentPadding=PaddingValues(horizontal=12.dp,vertical=8.dp)){Text(action,style=MaterialTheme.typography.labelMedium)}
                                             }
@@ -186,6 +215,14 @@ class MainActivity:ComponentActivity(){
                 Text("Versione disponibile "+e.version+" · Android API "+e.min+"+")
                 val current=installed[e]
                 if(current!=null){Text("Installata: "+current.versionName);var appAuto by remember(e.pkg){mutableStateOf(Store.enabled(this@MainActivity,e))};Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Aggiornamenti automatici");Text("Per questa app",style=MaterialTheme.typography.bodySmall)};Switch(checked=appAuto,onCheckedChange={appAuto=it;prefs.edit().putBoolean("enable:"+e.pkg,it).apply();tick++})}}
+                if(current!=null){
+                    Button(onClick={if(openApp(e))selected=null},modifier=Modifier.fillMaxWidth()){Text("Apri applicazione")}
+                    if(Store.code(current)<e.code&&!Store.sessionPending(this@MainActivity,e.pkg)){
+                        OutlinedButton(onClick={if(!packageManager.canRequestPackageInstalls())authorize(listOf(e)) else Store.request(this@MainActivity,e);selected=null;tick++},modifier=Modifier.fillMaxWidth()){Text("Aggiorna")}
+                    }
+                }else if(Store.compatible(e)){
+                    Button(onClick={if(!packageManager.canRequestPackageInstalls())authorize(listOf(e)) else Store.request(this@MainActivity,e);selected=null;tick++},modifier=Modifier.fillMaxWidth()){Text("Installa")}
+                }
                 if(current!=null&&e.pkg!=packageName){
                     OutlinedButton(onClick={runCatching{Store.uninstall(this@MainActivity,e)}.onSuccess{selected=null}.onFailure{Store.status(this@MainActivity,e.pkg,it.message?:"Disinstallazione non disponibile")};tick++},
                         enabled=!Store.sessionPending(this@MainActivity,e.pkg),modifier=Modifier.fillMaxWidth(),
