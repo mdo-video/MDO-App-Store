@@ -34,6 +34,39 @@ internal object Store {
     fun enabled(c:Context,e:Entry)=prefs(c).getBoolean("enable:"+e.pkg,true)
     fun msg(c:Context,pkg:String)=prefs(c).getString("status:"+pkg,"").orEmpty()
     fun status(c:Context,pkg:String,text:String)=prefs(c).edit().putString("status:"+pkg,text).apply()
+    private val working=java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val recentQueue=java.util.concurrent.ConcurrentHashMap<String,Long>()
+    private const val JOB_TAG="mdo-install-v2"
+    private const val PKG_TAG="mdo-package:"
+    enum class Phase { READY, AVAILABLE, UPDATE, QUEUED, DOWNLOADING, INSTALLING, CONFIRM, RESUME, UNSUPPORTED }
+    data class UiState(val phase:Phase,val detail:String="")
+    fun queuedPackages(c:Context):Set<String>{
+        val jobs=runCatching{WorkManager.getInstance(c).getWorkInfosByTag(JOB_TAG).get(5,TimeUnit.SECONDS)}.getOrDefault(emptyList())
+        val result=jobs.filter{!it.state.isFinished}.flatMap{it.tags}.filter{it.startsWith(PKG_TAG)}.map{it.removePrefix(PKG_TAG)}.toMutableSet()
+        val now=android.os.SystemClock.elapsedRealtime()
+        recentQueue.entries.forEach{if(now-it.value<3000)result.add(it.key) else recentQueue.remove(it.key,it.value)}
+        return result
+    }
+    fun hasPreparedApk(c:Context,e:Entry):Boolean{
+        val name=e.pkg+"-"+e.code+"-"+e.sha+".apk"
+        return File(File(c.filesDir,"verified-apks"),name).length()==e.bytes||
+            File(File(c.cacheDir,"verified-apks"),name).length()==e.bytes
+    }
+    fun uiState(c:Context,e:Entry,installed:PackageInfo?,queued:Set<String>):UiState{
+        val status=msg(c,e.pkg)
+        if(installed!=null&&code(installed)>=e.code)return UiState(Phase.READY)
+        if(!compatible(e))return UiState(Phase.UNSUPPORTED)
+        if(sessionPending(c,e.pkg)){
+            if(status.startsWith("Conferma Android")||confirmation(c,e.pkg)!=null)return UiState(Phase.CONFIRM,"Conferma richiesta da Android")
+            if(status.startsWith("Installazione o conferma")||status.startsWith("Gruppo in attesa")||(!working.contains(e.pkg)&&e.pkg !in queued&&status.startsWith("In coda")))return UiState(Phase.RESUME,"Sessione presente · continua senza riscaricare")
+            return UiState(Phase.INSTALLING,"Installazione in corso…")
+        }
+        if(working.contains(e.pkg))return if(status.startsWith("Download"))UiState(Phase.DOWNLOADING,status) else UiState(Phase.INSTALLING,"Preparazione installazione…")
+        if(e.pkg in queued||recentQueue[e.pkg]?.let{android.os.SystemClock.elapsedRealtime()-it<3000}==true)return UiState(Phase.QUEUED,"In coda")
+        if(hasPreparedApk(c,e))return UiState(Phase.RESUME,"APK già scaricato · pronto per installazione")
+        val problem=if(status.startsWith("Installazione non riuscita")||status.startsWith("Gruppo non installato")||status.startsWith("Richiede passaggio")||status.startsWith("Errore"))status else ""
+        return UiState(if(installed==null)Phase.AVAILABLE else Phase.UPDATE,problem)
+    }
     fun notifyChannel(c:Context){c.getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("updates","Installazione e aggiornamenti",NotificationManager.IMPORTANCE_DEFAULT))}
     private fun catalogFile(c:Context)=File(c.filesDir,"catalog.json")
     fun parse(raw:String):List<Entry>{
@@ -112,10 +145,18 @@ internal object Store {
     fun notificationsAllowed(c:Context)=Build.VERSION.SDK_INT<33||c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED
     fun recoverSession(c:Context,e:Entry){
         // Explicit retry: if the confirmation vanished, recreate the session using the verified APK.
-        if(confirmation(c,e.pkg)!=null)return
+        confirmation(c,e.pkg)?.let{if(runCatching{it.send();true}.getOrDefault(false))return}
+        if(working.contains(e.pkg))return
+        if(!sessionPending(c,e.pkg)){request(c,e);return}
         val pi=c.packageManager.packageInstaller
+        val group=prefs(c).getString("batch:"+e.pkg,null)
         if(Build.VERSION.SDK_INT>=29&&pi.mySessions.any{it.appPackageName==e.pkg&&it.parentSessionId>=0}){
-            status(c,e.pkg,"Gruppo in attesa di conferma · controlla notifiche");return
+            val parent=pi.mySessions.first{it.appPackageName==e.pkg&&it.parentSessionId>=0}.parentSessionId
+            if(!runCatching{pi.abandonSession(parent);true}.getOrDefault(false))return
+            val members=cached(c).filter{it.pkg==e.pkg||(group!=null&&prefs(c).getString("batch:"+it.pkg,null)==group)}
+            members.forEach{finishSession(c,it.pkg);prefs(c).edit().remove("batch:"+it.pkg).apply()}
+            if(group!=null){InstallResult.confirmations.remove(group);c.getSystemService(NotificationManager::class.java).cancel(group.hashCode() and 0x7fffffff)}
+            requestBatch(c,members);return
         }
         pi.mySessions.filter{it.appPackageName==e.pkg}.forEach{runCatching{pi.abandonSession(it.sessionId)}}
         val tracked=prefs(c).getInt("session:"+e.pkg,-1)
@@ -174,18 +215,22 @@ internal object Store {
         }
     }
     fun request(c:Context,e:Entry){
-        if(sessionPending(c,e.pkg))return
+        if(sessionPending(c,e.pkg)||working.contains(e.pkg))return
+        if(recentQueue[e.pkg]?.let{android.os.SystemClock.elapsedRealtime()-it<3000}==true)return
+        recentQueue[e.pkg]=android.os.SystemClock.elapsedRealtime()
         prefs(c).edit().remove("declined:"+e.pkg).remove("retry:"+e.pkg).putBoolean("show:"+e.pkg,true).apply()
         status(c,e.pkg,"In coda…")
-        val w=OneTimeWorkRequestBuilder<ManualWorker>().setInputData(workDataOf("pkg" to e.pkg)).setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build()
+        val w=OneTimeWorkRequestBuilder<ManualWorker>().addTag(JOB_TAG).addTag(PKG_TAG+e.pkg).setInputData(workDataOf("pkg" to e.pkg)).setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build()
         WorkManager.getInstance(c).enqueueUniqueWork("install:"+e.pkg,ExistingWorkPolicy.KEEP,w)
     }
     fun requestBatch(c:Context,entries:List<Entry>){
-        val candidates=entries.filter{update(c,it)&&compatible(it)&&!sessionPending(c,it.pkg)}
+        val candidates=entries.filter{update(c,it)&&compatible(it)&&!sessionPending(c,it.pkg)&&!working.contains(it.pkg)}
         if(candidates.isEmpty())return
         if(Build.VERSION.SDK_INT<29||candidates.size==1){candidates.forEach{request(c,it)};return}
         candidates.forEach{status(c,it.pkg,"In coda…");prefs(c).edit().remove("declined:"+it.pkg).remove("retry:"+it.pkg).apply()}
-        val w=OneTimeWorkRequestBuilder<BatchWorker>().setInputData(workDataOf("packages" to candidates.map{it.pkg}.toTypedArray())).setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build()
+        val builder=OneTimeWorkRequestBuilder<BatchWorker>().addTag(JOB_TAG).setInputData(workDataOf("packages" to candidates.map{it.pkg}.toTypedArray())).setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+        candidates.forEach{builder.addTag(PKG_TAG+it.pkg);recentQueue[it.pkg]=android.os.SystemClock.elapsedRealtime()}
+        val w=builder.build()
         WorkManager.getInstance(c).enqueueUniqueWork("install-batch",ExistingWorkPolicy.KEEP,w)
     }
     @Synchronized fun installBatch(c:Context,entries:List<Entry>,stopped:()->Boolean){
@@ -229,13 +274,14 @@ internal object Store {
         if(installed!=null&&code(installed)>=e.code){clearDownloads(c,e.pkg,e.code);status(c,e.pkg,"Aggiornata");return}
         if(automatic&&(installed==null||!auto(c)||!enabled(c,e)))return
         if(automatic&&!silentEligible(c,e)){status(c,e.pkg,"Richiede passaggio allo store o compatibilità Android");return}
-        if(sessionPending(c,e.pkg)){status(c,e.pkg,"Installazione o conferma già in attesa");return}
+        if(sessionPending(c,e.pkg))return
         if(installed!=null)require(signers(installed)==setOf(e.signer)){"Firma diversa: aggiornamento bloccato, nessun dato cancellato"}
         val tmp=cachedApk(c,e)
-        migrateDownload(c,e,tmp)
         val partial=File(tmp.parentFile,tmp.name+".part")
         var sessionId=-1
+        working.add(e.pkg);recentQueue.remove(e.pkg)
         try{
+            migrateDownload(c,e,tmp)
             if(!verifyFile(tmp,e)){
             clearDownloads(c,e.pkg)
             val md=MessageDigest.getInstance("SHA-256");val con=URL(e.url).openConnection() as HttpURLConnection
@@ -270,7 +316,7 @@ internal object Store {
                 status(c,e.pkg,"Installazione richiesta…");s.commit(pending.intentSender)
                 }
             };sessionId=-1
-        }finally{if(sessionId>=0){runCatching{c.packageManager.packageInstaller.abandonSession(sessionId)};finishSession(c,e.pkg)};partial.delete()}
+        }finally{if(sessionId>=0){runCatching{c.packageManager.packageInstaller.abandonSession(sessionId)};finishSession(c,e.pkg)};partial.delete();working.remove(e.pkg)}
     }
 }
 class ManualWorker(c:Context,p:WorkerParameters):Worker(c,p){override fun doWork():Result{
