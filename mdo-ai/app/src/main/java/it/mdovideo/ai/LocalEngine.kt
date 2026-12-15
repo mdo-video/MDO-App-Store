@@ -33,6 +33,60 @@ internal object LocalEngine {
             check(temp.renameTo(model(c))){"Impossibile salvare il modello"}
         }finally{temp.delete()}
     }
+    const val modelBytes=584417280L
+    const val downloadUrl=modelPage+"/resolve/main/"+modelName
+    class AccessRequired:Exception("Accetta la licenza Gemma e autorizza il download su Hugging Face.")
+    fun download(c:Context,token:String,onProgress:(Long)->Unit,onVerify:()->Unit,cancelled:()->Boolean)=lock.withLock{
+        if(ready(c))return@withLock
+        require(c.filesDir.usableSpace>modelBytes+150_000_000L){"Spazio insufficiente: libera almeno 750 MB"}
+        require(token.isEmpty()||token.matches(Regex("hf_[A-Za-z0-9]{10,250}"))){"Token Hugging Face non valido"}
+        val temp=File(c.filesDir,"gemma-download.part")
+        var connection:java.net.HttpURLConnection?=null
+        try{
+            var url=java.net.URL(downloadUrl)
+            var redirects=0
+            while(true){
+                check(!cancelled()){"Download annullato"}
+                check(url.protocol=="https"&&url.userInfo==null){"Indirizzo download non valido"}
+                val con=url.openConnection() as java.net.HttpURLConnection
+                connection=con
+                con.instanceFollowRedirects=false
+                con.connectTimeout=20000;con.readTimeout=30000
+                con.setRequestProperty("Accept-Encoding","identity")
+                if(url.host.equals("huggingface.co",true)&&token.isNotEmpty())con.setRequestProperty("Authorization","Bearer "+token)
+                val code=con.responseCode
+                if(code==401||code==403)throw AccessRequired()
+                if(code in listOf(301,302,303,307,308)){
+                    check(++redirects<=8){"Troppi reindirizzamenti"}
+                    val next=con.getHeaderField("Location")?:error("Download non disponibile")
+                    url=java.net.URL(url,next);con.disconnect();connection=null
+                    continue
+                }
+                check(code==200){"Download non disponibile (HTTP $code)"}
+                val length=con.getHeaderField("Content-Length")?.toLongOrNull()
+                check(length==null||length==modelBytes){"Dimensione del modello diversa da quella prevista"}
+                check(!(con.contentType.orEmpty().startsWith("text/")||con.contentType.orEmpty().contains("json"))){"Il server non ha restituito il modello"}
+                con.inputStream.use{src->FileOutputStream(temp).use{dst->
+                    val b=ByteArray(256*1024);var total=0L;var last=-1L
+                    while(true){
+                        check(!cancelled()){"Download annullato"}
+                        val n=src.read(b);if(n<0)break
+                        total+=n;check(total<=modelBytes){"File non compatibile"};dst.write(b,0,n)
+                        val mb=total/1_000_000
+                        if(mb!=last){last=mb;onProgress(total)}
+                    }
+                    dst.fd.sync()
+                    check(total==modelBytes){"Download incompleto"}
+                }}
+                break
+            }
+            check(!cancelled()){"Download annullato"}
+            onVerify()
+            Engine(EngineConfig(modelPath=temp.absolutePath,backend=Backend.CPU(),cacheDir=c.cacheDir.absolutePath)).use{it.initialize()}
+            check(!cancelled()){"Download annullato"}
+            check(temp.renameTo(model(c))){"Impossibile salvare il modello"}
+        }finally{connection?.disconnect();temp.delete()}
+    }
     fun delete(c:Context)=lock.withLock{model(c).delete()}
     fun generate(c:Context,prompt:String):String {
         require(prompt.isNotBlank()&&prompt.length<=4000){"Richiesta vuota o troppo lunga"}
