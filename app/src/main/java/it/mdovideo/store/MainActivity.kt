@@ -51,7 +51,10 @@ class MainActivity:ComponentActivity(){
         if(packageManager.canRequestPackageInstalls()){
             val prefs=Store.prefs(this);val queued=prefs.getStringSet("after_permission",emptySet()).orEmpty().toSet()
             prefs.edit().remove("after_permission").apply()
-            if(queued.isNotEmpty())Store.cached(this).filter{it.pkg in queued}.forEach{Store.request(this,it)}
+            if(queued.isNotEmpty()){
+                val entries=Store.cached(this).filter{it.pkg in queued}
+                if(entries.size>1&&entries.all{Store.update(this,it)})Store.requestBatch(this,entries) else entries.forEach{Store.request(this,it)}
+            }
             Store.checkNow(this)
         }
     }
@@ -142,7 +145,9 @@ class MainActivity:ComponentActivity(){
                                 item{FluidEngine.Panel(Modifier.fillMaxWidth(),20.dp,true){Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                                     Text(if(updates.isEmpty())"Tutto aggiornato" else "${updates.size} aggiornamenti disponibili",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
                                     Text(if(auto)"Automatici attivi" else "Automatici disattivati",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
-                                    if(updates.isNotEmpty())Button(onClick={if(!packageManager.canRequestPackageInstalls())authorize(updates) else{updates.forEach{Store.request(this@MainActivity,it)};tick++}},modifier=Modifier.fillMaxWidth()){Text("Aggiorna tutte")}
+                                    val migration=updates.count{!Store.silentEligible(this@MainActivity,it)}
+                                    if(migration>0)Text("$migration app richiedono il primo passaggio allo store o un target Android compatibile. Aggiorna tutte per usare una sessione di gruppo.",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                                    if(updates.isNotEmpty())Button(onClick={if(!packageManager.canRequestPackageInstalls())authorize(updates) else{Store.requestBatch(this@MainActivity,updates);tick++}},modifier=Modifier.fillMaxWidth()){Text("Aggiorna tutte")}
                                 }}}
                             }
                             val filtered=entries.filter{it.name.contains(query,true)||it.repo.contains(query,true)}

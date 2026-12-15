@@ -79,13 +79,22 @@ internal object Store {
     }.getOrDefault(false)
     fun confirmation(c:Context,pkg:String):PendingIntent?{
         InstallResult.confirmations[pkg]?.let{return it}
+        val group=prefs(c).getString("batch:"+pkg,null)
+        if(group!=null){
+            InstallResult.confirmations[group]?.let{return it}
+            return runCatching{c.getSystemService(NotificationManager::class.java).activeNotifications.firstOrNull{it.id==(group.hashCode() and 0x7fffffff)}?.notification?.contentIntent}.getOrNull()
+        }
         return runCatching{c.getSystemService(NotificationManager::class.java).activeNotifications.firstOrNull{it.id==(pkg.hashCode() and 0x7fffffff)}?.notification?.contentIntent}.getOrNull()
     }
     fun notificationsAllowed(c:Context)=Build.VERSION.SDK_INT<33||c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED
     fun recoverSession(c:Context,e:Entry){
         // Explicit retry: if the confirmation vanished, recreate the session using the verified APK.
         if(confirmation(c,e.pkg)!=null)return
-        c.packageManager.packageInstaller.mySessions.filter{it.appPackageName==e.pkg}.forEach{runCatching{c.packageManager.packageInstaller.abandonSession(it.sessionId)}}
+        val pi=c.packageManager.packageInstaller
+        if(Build.VERSION.SDK_INT>=29&&pi.mySessions.any{it.appPackageName==e.pkg&&it.parentSessionId>=0}){
+            status(c,e.pkg,"Gruppo in attesa di conferma · controlla notifiche");return
+        }
+        pi.mySessions.filter{it.appPackageName==e.pkg}.forEach{runCatching{pi.abandonSession(it.sessionId)}}
         prefs(c).edit().remove("declined:"+e.pkg).remove("retry:"+e.pkg).apply()
         request(c,e)
     }
@@ -133,13 +142,55 @@ internal object Store {
         val w=OneTimeWorkRequestBuilder<ManualWorker>().setInputData(workDataOf("pkg" to e.pkg)).setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build()
         WorkManager.getInstance(c).enqueueUniqueWork("install:"+e.pkg,ExistingWorkPolicy.KEEP,w)
     }
-    @Synchronized fun install(c:Context,e:Entry,automatic:Boolean,stopped:()->Boolean){
+    fun requestBatch(c:Context,entries:List<Entry>){
+        val candidates=entries.filter{update(c,it)&&compatible(it)&&!sessionPending(c,it.pkg)}
+        if(candidates.isEmpty())return
+        if(Build.VERSION.SDK_INT<29||candidates.size==1){candidates.forEach{request(c,it)};return}
+        candidates.forEach{status(c,it.pkg,"In coda…");prefs(c).edit().remove("declined:"+it.pkg).remove("retry:"+it.pkg).apply()}
+        val w=OneTimeWorkRequestBuilder<BatchWorker>().setInputData(workDataOf("packages" to candidates.map{it.pkg}.toTypedArray())).setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build()
+        WorkManager.getInstance(c).enqueueUniqueWork("install-batch",ExistingWorkPolicy.KEEP,w)
+    }
+    @Synchronized fun installBatch(c:Context,entries:List<Entry>,stopped:()->Boolean){
+        if(Build.VERSION.SDK_INT<29){entries.forEach{install(c,it,false,stopped)};return}
+        require(c.packageManager.canRequestPackageInstalls()){"Autorizza installazione app"}
+        val pi=c.packageManager.packageInstaller
+        val params=PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply{
+            setMultiPackage()
+            if(Build.VERSION.SDK_INT>=31)setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+        }
+        val parent=pi.createSession(params)
+        val group="batch-"+parent
+        val staged=mutableListOf<Entry>()
+        var committed=false
+        try{
+            for(e in entries){
+                if(stopped())error("Aggiornamento annullato")
+                if(!update(c,e)||sessionPending(c,e.pkg))continue
+                try{
+                    install(c,e,false,stopped,parent)
+                    if(pi.mySessions.any{it.appPackageName==e.pkg&&it.parentSessionId==parent})staged.add(e)
+                }catch(ex:Exception){status(c,e.pkg,ex.message?:"Preparazione non riuscita")}
+            }
+            if(staged.isEmpty())return
+            check(!stopped()){"Aggiornamento annullato"}
+            val edit=prefs(c).edit()
+            staged.forEach{edit.putString("batch:"+it.pkg,group);status(c,it.pkg,"Installazione richiesta…")}
+            edit.apply()
+            val result=Intent(c,InstallResult::class.java).putExtra("pkg",group).putExtra("packages",staged.map{it.pkg}.toTypedArray()).putExtra("versions",staged.map{it.code}.toLongArray()).putExtra("automatic",true)
+            val pending=PendingIntent.getBroadcast(c,parent,result,PendingIntent.FLAG_UPDATE_CURRENT or (if(Build.VERSION.SDK_INT>=31)PendingIntent.FLAG_MUTABLE else 0))
+            pi.openSession(parent).use{it.commit(pending.intentSender)}
+            committed=true
+        }finally{
+            if(!committed){runCatching{pi.abandonSession(parent)};staged.forEach{prefs(c).edit().remove("batch:"+it.pkg).apply();status(c,it.pkg,"Aggiornamento da riprendere")}}
+        }
+    }
+    @Synchronized fun install(c:Context,e:Entry,automatic:Boolean,stopped:()->Boolean,parent:Int=-1){
         require(compatible(e)){"Android non compatibile"}
         require(c.packageManager.canRequestPackageInstalls()){ "Abilita installazione app da questa fonte" }
         val installed=info(c,e.pkg)
         if(installed!=null&&code(installed)>=e.code){clearDownloads(c,e.pkg,e.code);status(c,e.pkg,"Aggiornata");return}
         if(automatic&&(installed==null||!auto(c)||!enabled(c,e)))return
-        if(automatic&&!silentEligible(c,e)&&!notificationsAllowed(c)){status(c,e.pkg,"Prima conferma Android necessaria");return}
+        if(automatic&&!silentEligible(c,e)){status(c,e.pkg,"Richiede passaggio allo store o compatibilità Android");return}
         if(sessionPending(c,e.pkg)){status(c,e.pkg,"Installazione o conferma già in attesa");return}
         if(installed!=null)require(signers(installed)==setOf(e.signer)){"Firma diversa: aggiornamento bloccato, nessun dato cancellato"}
         val tmp=cachedApk(c,e)
@@ -170,9 +221,14 @@ internal object Store {
             }
             sessionId=pi.createSession(params)
             pi.openSession(sessionId).use{s->tmp.inputStream().use{input->s.openWrite("base.apk",0,e.bytes).use{out->input.copyTo(out);s.fsync(out)}}
+                if(parent>=0&&Build.VERSION.SDK_INT>=29){
+                    pi.openSession(parent).use{it.addChildSessionId(sessionId)}
+                    status(c,e.pkg,"APK pronto · aggiornamento di gruppo")
+                }else{
                 val result=Intent(c,InstallResult::class.java).putExtra("pkg",e.pkg).putExtra("version",e.code).putExtra("automatic",automatic)
                 val pending=PendingIntent.getBroadcast(c,sessionId,result,PendingIntent.FLAG_UPDATE_CURRENT or (if(Build.VERSION.SDK_INT>=31)PendingIntent.FLAG_MUTABLE else 0))
                 status(c,e.pkg,"Installazione richiesta…");s.commit(pending.intentSender)
+                }
             };sessionId=-1
         }finally{if(sessionId>=0)runCatching{c.packageManager.packageInstaller.abandonSession(sessionId)};partial.delete()}
     }
@@ -180,6 +236,12 @@ internal object Store {
 class ManualWorker(c:Context,p:WorkerParameters):Worker(c,p){override fun doWork():Result{
     val pkg=inputData.getString("pkg")?:return Result.failure()
     return try{val entry=Store.refresh(applicationContext).firstOrNull{it.pkg==pkg}?:error("App non disponibile nel catalogo");Store.install(applicationContext,entry,false){isStopped};Result.success()}catch(e:Exception){Store.status(applicationContext,pkg,e.message?:"Installazione non riuscita");Result.failure()}
+}}
+class BatchWorker(c:Context,p:WorkerParameters):Worker(c,p){override fun doWork():Result{
+    val c=applicationContext
+    val pkgs=inputData.getStringArray("packages")?.toSet()?:return Result.failure()
+    return try{Store.installBatch(c,Store.refresh(c).filter{it.pkg in pkgs}){isStopped};Result.success()}
+    catch(e:Exception){pkgs.forEach{Store.status(c,it,e.message?:"Aggiornamento di gruppo non riuscito")};Result.failure()}
 }}
 class AutoWorker(c:Context,p:WorkerParameters):Worker(c,p){override fun doWork():Result{
     val c=applicationContext;if(!Store.auto(c))return Result.success()
@@ -196,6 +258,33 @@ class InstallResult:BroadcastReceiver(){
     override fun onReceive(c:Context,i:Intent){
     val pkg=i.getStringExtra("pkg")?:return;val status=i.getIntExtra(PackageInstaller.EXTRA_STATUS,PackageInstaller.STATUS_FAILURE);val nm=c.getSystemService(NotificationManager::class.java);Store.notifyChannel(c)
     val id=pkg.hashCode() and 0x7fffffff
+    val members=i.getStringArrayExtra("packages")
+    val versions=i.getLongArrayExtra("versions")
+    if(members!=null&&versions!=null&&members.size==versions.size){
+        when(status){
+            PackageInstaller.STATUS_PENDING_USER_ACTION->{
+                members.forEach{Store.status(c,it,"Conferma Android necessaria · gruppo")}
+                @Suppress("DEPRECATION") val confirm=i.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)?:return
+                val action=PendingIntent.getActivity(c,id,confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                confirmations[pkg]=action
+                runCatching{nm.notify(id,Notification.Builder(c,"updates").setSmallIcon(R.drawable.store_icon).setContentTitle("Aggiornamenti MDO pronti").setContentText("${members.size} app · conferma di sistema").setContentIntent(action).setAutoCancel(false).build())}
+            }
+            else->{
+                confirmations.remove(pkg);nm.cancel(id)
+                members.forEachIndexed{index,member->
+                    Store.prefs(c).edit().remove("batch:"+member).apply()
+                    if(status==PackageInstaller.STATUS_SUCCESS){
+                        Store.status(c,member,"Installata · aggiornata");Store.clearDownloads(c,member,versions[index])
+                        Store.prefs(c).edit().remove("declined:"+member).remove("retry:"+member).apply()
+                    }else{
+                        Store.status(c,member,"Gruppo non installato · APK conservato")
+                        if(status==PackageInstaller.STATUS_FAILURE_ABORTED)Store.prefs(c).edit().putLong("declined:"+member,versions[index]).apply()
+                    }
+                }
+            }
+        }
+        return
+    }
     when(status){
         PackageInstaller.STATUS_PENDING_USER_ACTION->{
             Store.status(c,pkg,"Conferma Android necessaria · apri la notifica")
