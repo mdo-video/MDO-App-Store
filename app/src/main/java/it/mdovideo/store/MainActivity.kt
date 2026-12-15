@@ -43,11 +43,13 @@ import kotlinx.coroutines.withContext
 
 class MainActivity:ComponentActivity(){
     companion object{@Volatile var visible=false}
+    private var resumed=false
+    override fun onPause(){resumed=false;super.onPause()}
     override fun onStart(){super.onStart();visible=true}
     override fun onStop(){visible=false;super.onStop()}
     override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);enableEdgeToEdge();Store.notifyChannel(this);Store.setSchedule(this);setContent{StoreScreen()}}
     override fun onResume(){
-        super.onResume()
+        super.onResume();resumed=true
         if(packageManager.canRequestPackageInstalls()){
             val prefs=Store.prefs(this);val queued=prefs.getStringSet("after_permission",emptySet()).orEmpty().toSet()
             prefs.edit().remove("after_permission").apply()
@@ -99,7 +101,7 @@ class MainActivity:ComponentActivity(){
         var tab by remember{mutableIntStateOf(0)};var theme by remember{mutableIntStateOf(prefs.getInt("theme",0))};var auto by remember{mutableStateOf(Store.auto(this))};var wifi by remember{mutableStateOf(Store.wifi(this))};var tick by remember{mutableIntStateOf(0)}
         var query by remember{mutableStateOf("")};var selected by remember{mutableStateOf<Entry?>(null)};var filter by remember{mutableIntStateOf(0)}
         fun refresh(){if(refreshing)return;refreshing=true;warning="";scope.launch{val result=withContext(Dispatchers.IO){runCatching{Store.refresh(this@MainActivity)}};result.onSuccess{entries=it;Store.checkNow(this@MainActivity)}.onFailure{warning=if(entries.isEmpty())"Catalogo non disponibile. Serve la prima pubblicazione." else "Mostro l'ultima copia salvata."};refreshing=false;tick++}}
-        LaunchedEffect(Unit){refresh();var checked=prefs.getLong("checked",0);while(true){delay(1200);val next=prefs.getLong("checked",0);if(next!=checked){checked=next;val latest=withContext(Dispatchers.IO){Store.cached(this@MainActivity)};if(latest.isNotEmpty())entries=latest};tick++}}
+        LaunchedEffect(Unit){refresh();var checked=prefs.getLong("checked",0);while(true){delay(1200);val next=prefs.getLong("checked",0);if(next!=checked){checked=next;val latest=withContext(Dispatchers.IO){Store.cached(this@MainActivity)};if(latest.isNotEmpty())entries=latest};if(resumed&&visible)Store.foregroundConfirmation(this@MainActivity,entries);tick++}}
         val installed=remember(tick,entries){entries.associateWith{Store.info(this,it.pkg)}}
         val updates=entries.filter{e->installed[e]?.let{Store.code(it)<e.code}==true}
         val dark=theme==2||(theme==0&&isSystemInDarkTheme())
@@ -164,7 +166,7 @@ class MainActivity:ComponentActivity(){
                                     Column {
                                         list.forEachIndexed{index,e->
                                             val info=installed[e];val status=Store.msg(this@MainActivity,e.pkg);val pending=Store.sessionPending(this@MainActivity,e.pkg);val isUpdate=info!=null&&Store.code(info)<e.code
-                                            val active=status.startsWith("Download")||status.startsWith("In coda")||status.startsWith("Installazione richiesta")
+                                            val active=status.startsWith("Download")||status.startsWith("In coda")||status.startsWith("Installazione richiesta")||status.startsWith("APK già scaricato")||status.startsWith("APK pronto")
                                             val action=when{pending&&status.startsWith("Conferma Android")->"Conferma";pending->"Attendi";!Store.compatible(e)->"Non compatibile";active->"Attendi";info==null->"Installa";isUpdate&&auto&&Store.enabled(this@MainActivity,e)&&Store.silentEligible(this@MainActivity,e)->"In coda";isUpdate->"Aggiorna";else->"Apri"}
                                             if(index>0)HorizontalDivider(Modifier.padding(horizontal=12.dp),color=colors.outlineVariant.copy(alpha=.55f))
                                             Row(Modifier.fillMaxWidth().clickable{if(info!=null)openApp(e) else selected=e}.heightIn(min=70.dp).padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
@@ -184,7 +186,7 @@ class MainActivity:ComponentActivity(){
                                                 Spacer(Modifier.width(10.dp))
                                                 Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)){
                                                     Text(e.name,style=MaterialTheme.typography.titleSmall,fontWeight=FontWeight.SemiBold,maxLines=2,overflow=TextOverflow.Ellipsis)
-                                                    Text(if(active||pending)status.take(80) else if(info==null)"v"+e.version+" · "+(if(e.bytes<1_000_000)"${(e.bytes+999)/1000} KB" else "${e.bytes/1_000_000} MB") else if(isUpdate&&tab==1)"v"+info.versionName+" → "+e.version else if(isUpdate)"Aggiornamento disponibile" else "v"+info.versionName,style=MaterialTheme.typography.bodySmall,color=if(isUpdate)colors.primary else colors.onSurfaceVariant,maxLines=2,overflow=TextOverflow.Ellipsis)
+                                                    Text(if(active||pending)status.take(100) else if(isUpdate&&(status.startsWith("Installazione non riuscita")||status.startsWith("Gruppo non installato")||status.startsWith("Richiede passaggio")))status.take(140) else if(info==null)"v"+e.version+" · "+(if(e.bytes<1_000_000)"${(e.bytes+999)/1000} KB" else "${e.bytes/1_000_000} MB") else if(isUpdate&&tab==1)"v"+info.versionName+" → "+e.version else if(isUpdate)"Aggiornamento disponibile" else "v"+info.versionName,style=MaterialTheme.typography.bodySmall,color=if(isUpdate)colors.primary else colors.onSurfaceVariant,maxLines=2,overflow=TextOverflow.Ellipsis)
                                                 }
                                                 Spacer(Modifier.width(6.dp))
                                                 val perform:()->Unit={

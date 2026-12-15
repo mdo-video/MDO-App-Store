@@ -65,8 +65,31 @@ internal object Store {
     private fun signers(p:PackageInfo):Set<String>{val a=if(Build.VERSION.SDK_INT>=28)p.signingInfo?.apkContentsSigners else p.signatures;return a.orEmpty().map{sha(it.toByteArray())}.toSet()}
     fun update(c:Context,e:Entry)=info(c,e.pkg)?.let{code(it)<e.code}==true
     fun compatible(e:Entry)=Build.VERSION.SDK_INT>=e.min
-    fun sessionPending(c:Context,pkg:String)=c.packageManager.packageInstaller.mySessions.any{it.appPackageName==pkg}
-    private fun downloads(c:Context)=File(c.cacheDir,"verified-apks").apply{mkdirs()}
+    fun sessionPending(c:Context,pkg:String):Boolean{
+        val pi=c.packageManager.packageInstaller
+        val tracked=prefs(c).getInt("session:"+pkg,-1)
+        return (tracked>=0&&pi.getSessionInfo(tracked)!=null)||pi.mySessions.any{it.appPackageName==pkg}
+    }
+    private fun downloads(c:Context)=File(c.filesDir,"verified-apks").apply{mkdirs()}
+    private fun migrateDownload(c:Context,e:Entry,target:File){
+        if(target.exists())return
+        val old=File(File(c.cacheDir,"verified-apks"),target.name)
+        if(verifyFile(old,e)){
+            if(!old.renameTo(target)){old.copyTo(target,overwrite=true);old.delete()}
+        }
+    }
+    fun confirmationKey(c:Context,pkg:String)=prefs(c).getString("batch:"+pkg,null)?:pkg
+    fun claimPresentation(c:Context,pkg:String):Boolean{
+        val key=confirmationKey(c,pkg)
+        val session=prefs(c).getInt("session:"+pkg,-1)
+        if(session<0)return false
+        if(prefs(c).getInt("presented:"+key,-1)==session)return false
+        prefs(c).edit().putInt("presented:"+key,session).apply()
+        return true
+    }
+    fun finishSession(c:Context,pkg:String){
+        prefs(c).edit().remove("session:"+pkg).remove("presented:"+pkg).remove("show:"+pkg).apply()
+    }
     private fun cachedApk(c:Context,e:Entry)=File(downloads(c),e.pkg+"-"+e.code+"-"+e.sha+".apk")
     fun clearDownloads(c:Context,pkg:String,version:Long?=null){
         downloads(c).listFiles()?.filter{it.name.startsWith(pkg+"-")&&(version==null||it.name.startsWith(pkg+"-"+version+"-"))}?.forEach{it.delete()}
@@ -95,6 +118,9 @@ internal object Store {
             status(c,e.pkg,"Gruppo in attesa di conferma · controlla notifiche");return
         }
         pi.mySessions.filter{it.appPackageName==e.pkg}.forEach{runCatching{pi.abandonSession(it.sessionId)}}
+        val tracked=prefs(c).getInt("session:"+e.pkg,-1)
+        if(tracked>=0)runCatching{pi.abandonSession(tracked)}
+        finishSession(c,e.pkg)
         prefs(c).edit().remove("declined:"+e.pkg).remove("retry:"+e.pkg).apply()
         request(c,e)
     }
@@ -135,9 +161,21 @@ internal object Store {
         WorkManager.getInstance(c).cancelUniqueWork("install:"+e.pkg)
         c.startActivity(Intent(Intent.ACTION_DELETE,android.net.Uri.parse("package:"+e.pkg)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
+    fun foregroundConfirmation(c:Context,entries:List<Entry>){
+        for(e in entries){
+            if(!prefs(c).getBoolean("show:"+e.pkg,false)||!msg(c,e.pkg).startsWith("Conferma Android")||!sessionPending(c,e.pkg))continue
+            val action=confirmation(c,e.pkg)?:continue
+            if(claimPresentation(c,e.pkg)){
+                runCatching{action.send()}.onFailure{
+                    prefs(c).edit().remove("presented:"+confirmationKey(c,e.pkg)).putBoolean("show:"+e.pkg,false).apply()
+                }
+                return
+            }
+        }
+    }
     fun request(c:Context,e:Entry){
-        if(sessionPending(c,e.pkg)){status(c,e.pkg,"Conferma Android necessaria");return}
-        prefs(c).edit().remove("declined:"+e.pkg).remove("retry:"+e.pkg).apply()
+        if(sessionPending(c,e.pkg))return
+        prefs(c).edit().remove("declined:"+e.pkg).remove("retry:"+e.pkg).putBoolean("show:"+e.pkg,true).apply()
         status(c,e.pkg,"In coda…")
         val w=OneTimeWorkRequestBuilder<ManualWorker>().setInputData(workDataOf("pkg" to e.pkg)).setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build()
         WorkManager.getInstance(c).enqueueUniqueWork("install:"+e.pkg,ExistingWorkPolicy.KEEP,w)
@@ -174,14 +212,14 @@ internal object Store {
             if(staged.isEmpty())return
             check(!stopped()){"Aggiornamento annullato"}
             val edit=prefs(c).edit()
-            staged.forEach{edit.putString("batch:"+it.pkg,group);status(c,it.pkg,"Installazione richiesta…")}
+            staged.forEach{edit.putString("batch:"+it.pkg,group).putInt("session:"+it.pkg,parent).putBoolean("show:"+it.pkg,true);status(c,it.pkg,"Installazione richiesta…")}
             edit.apply()
             val result=Intent(c,InstallResult::class.java).putExtra("pkg",group).putExtra("packages",staged.map{it.pkg}.toTypedArray()).putExtra("versions",staged.map{it.code}.toLongArray()).putExtra("automatic",true)
             val pending=PendingIntent.getBroadcast(c,parent,result,PendingIntent.FLAG_UPDATE_CURRENT or (if(Build.VERSION.SDK_INT>=31)PendingIntent.FLAG_MUTABLE else 0))
             pi.openSession(parent).use{it.commit(pending.intentSender)}
             committed=true
         }finally{
-            if(!committed){runCatching{pi.abandonSession(parent)};staged.forEach{prefs(c).edit().remove("batch:"+it.pkg).apply();status(c,it.pkg,"Aggiornamento da riprendere")}}
+            if(!committed){runCatching{pi.abandonSession(parent)};staged.forEach{finishSession(c,it.pkg);prefs(c).edit().remove("batch:"+it.pkg).apply();status(c,it.pkg,"Aggiornamento da riprendere")}}
         }
     }
     @Synchronized fun install(c:Context,e:Entry,automatic:Boolean,parent:Int=-1,stopped:()->Boolean){
@@ -194,6 +232,7 @@ internal object Store {
         if(sessionPending(c,e.pkg)){status(c,e.pkg,"Installazione o conferma già in attesa");return}
         if(installed!=null)require(signers(installed)==setOf(e.signer)){"Firma diversa: aggiornamento bloccato, nessun dato cancellato"}
         val tmp=cachedApk(c,e)
+        migrateDownload(c,e,tmp)
         val partial=File(tmp.parentFile,tmp.name+".part")
         var sessionId=-1
         try{
@@ -227,10 +266,11 @@ internal object Store {
                 }else{
                 val result=Intent(c,InstallResult::class.java).putExtra("pkg",e.pkg).putExtra("version",e.code).putExtra("automatic",automatic)
                 val pending=PendingIntent.getBroadcast(c,sessionId,result,PendingIntent.FLAG_UPDATE_CURRENT or (if(Build.VERSION.SDK_INT>=31)PendingIntent.FLAG_MUTABLE else 0))
+                prefs(c).edit().putInt("session:"+e.pkg,sessionId).putBoolean("show:"+e.pkg,!automatic).apply()
                 status(c,e.pkg,"Installazione richiesta…");s.commit(pending.intentSender)
                 }
             };sessionId=-1
-        }finally{if(sessionId>=0)runCatching{c.packageManager.packageInstaller.abandonSession(sessionId)};partial.delete()}
+        }finally{if(sessionId>=0){runCatching{c.packageManager.packageInstaller.abandonSession(sessionId)};finishSession(c,e.pkg)};partial.delete()}
     }
 }
 class ManualWorker(c:Context,p:WorkerParameters):Worker(c,p){override fun doWork():Result{
@@ -272,7 +312,8 @@ class InstallResult:BroadcastReceiver(){
             else->{
                 confirmations.remove(pkg);nm.cancel(id)
                 members.forEachIndexed{index,member->
-                    Store.prefs(c).edit().remove("batch:"+member).apply()
+                    Store.finishSession(c,member)
+                    Store.prefs(c).edit().remove("batch:"+member).remove("presented:"+pkg).apply()
                     if(status==PackageInstaller.STATUS_SUCCESS){
                         Store.status(c,member,"Installata · aggiornata");Store.clearDownloads(c,member,versions[index])
                         Store.prefs(c).edit().remove("declined:"+member).remove("retry:"+member).apply()
@@ -292,10 +333,10 @@ class InstallResult:BroadcastReceiver(){
             val action=PendingIntent.getActivity(c,id,confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             confirmations[pkg]=action
             runCatching { nm.notify(id,Notification.Builder(c,"updates").setSmallIcon(R.drawable.store_icon).setContentTitle("Conferma aggiornamento MDO").setContentText(pkg).setContentIntent(action).setAutoCancel(true).build()) }
-            if(MainActivity.visible&&!i.getBooleanExtra("automatic",false))runCatching{c.startActivity(confirm)}
+            // The foreground Activity presents manual confirmations once; never launch a system UI from a background receiver.
         }
-        PackageInstaller.STATUS_SUCCESS->{confirmations.remove(pkg);Store.status(c,pkg,"Installata · aggiornata");nm.cancel(id);Store.clearDownloads(c,pkg,i.getLongExtra("version",-1));Store.prefs(c).edit().remove("declined:"+pkg).remove("retry:"+pkg).apply()}
-        else->{confirmations.remove(pkg);Store.status(c,pkg,"Installazione non riuscita o annullata: "+i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty().take(180));if(status==PackageInstaller.STATUS_FAILURE_ABORTED)Store.prefs(c).edit().putLong("declined:"+pkg,i.getLongExtra("version",-1)).apply() else Store.prefs(c).edit().putLong("retry:"+pkg,System.currentTimeMillis()+30*60*1000).apply();nm.cancel(id)}
+        PackageInstaller.STATUS_SUCCESS->{confirmations.remove(pkg);Store.finishSession(c,pkg);Store.status(c,pkg,"Installata · aggiornata");nm.cancel(id);Store.clearDownloads(c,pkg,i.getLongExtra("version",-1));Store.prefs(c).edit().remove("declined:"+pkg).remove("retry:"+pkg).apply()}
+        else->{confirmations.remove(pkg);Store.finishSession(c,pkg);Store.status(c,pkg,"Installazione non riuscita o annullata: "+i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty().take(180));if(status==PackageInstaller.STATUS_FAILURE_ABORTED)Store.prefs(c).edit().putLong("declined:"+pkg,i.getLongExtra("version",-1)).apply() else Store.prefs(c).edit().putLong("retry:"+pkg,System.currentTimeMillis()+30*60*1000).apply();nm.cancel(id)}
     }
 }}
 
