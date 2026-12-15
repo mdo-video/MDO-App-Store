@@ -22,7 +22,7 @@ internal object ModelDownload {
                 LocalEngine.download(app,{n->mutable.value=State(true,n,"Download in corso")},{mutable.value=State(true,LocalEngine.modelBytes,"Verifica e installazione…")},{cancel.get()})
                 mutable.value=State(message="Gemma pronta · offline",complete=true)
             }catch(e:Exception){
-                mutable.value=State(message=if(cancel.get())"Download annullato" else if(e is java.io.IOException)"Connessione interrotta. Riprova il download." else e.message?.take(180)?:"Download non riuscito")
+                mutable.value=State(message=if(cancel.get())"Download annullato" else if(e is java.io.IOException)"Connessione interrotta. Riprova il download." else if(LocalEngine.prepared(app))"Modello scaricato. Non riesco ancora ad attivarlo: riprova senza riscaricarlo." else e.message?.take(180)?:"Download non riuscito")
             }catch(e:LinkageError){
                 mutable.value=State(message="Motore AI non compatibile con questo dispositivo.")
             }finally{cancel.set(false)}

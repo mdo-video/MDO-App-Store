@@ -25,6 +25,19 @@ internal object LocalEngine {
     private val lock=ReentrantLock()
     fun model(c:Context)=File(c.filesDir,"gemma3-1b-int4.litertlm")
     fun ready(c:Context)=model(c).isFile && model(c).length() in 500_000_000L..700_000_000L
+    // LiteRT determines the container type from the path suffix. Never initialize a .part file.
+    private fun staged(c:Context)=File(c.filesDir,"gemma-verified.litertlm")
+    fun prepared(c:Context)=staged(c).length()==modelBytes
+    private fun activate(c:Context,file:File){
+        check(file.extension=="litertlm"){"Estensione modello non valida"}
+        verify(file)
+        Engine(EngineConfig(modelPath=file.absolutePath,backend=Backend.CPU(),cacheDir=c.cacheDir.absolutePath)).use{engine->
+            engine.initialize()
+            // Verify conversation creation too, not just parsing the container.
+            engine.createConversation().use{ }
+        }
+        check(file.renameTo(model(c))){"Impossibile salvare il modello"}
+    }
     fun importModel(c:Context,uri:Uri,onProgress:(Long)->Unit)=lock.withLock {
         require(GemmaLicense.accepted(c)){"Accetta prima la licenza Gemma"}
         val temp=File(c.filesDir,"gemma-import.part")
@@ -38,17 +51,27 @@ internal object LocalEngine {
                 }
             }?:error("File non leggibile")
             verify(temp)
-            // Confirm the file is loadable before replacing a working model.
-            Engine(EngineConfig(modelPath=temp.absolutePath,backend=Backend.CPU(),cacheDir=c.cacheDir.absolutePath)).use{it.initialize()}
-            check(temp.renameTo(model(c))){"Impossibile salvare il modello"}
+            val candidate=staged(c)
+            check(temp.renameTo(candidate)){"Impossibile preparare il modello"}
+            activate(c,candidate)
         }finally{temp.delete()}
     }
     const val modelBytes=584417280L
     const val downloadUrl=distribution+"/resolve/"+modelRevision+"/"+modelName
     fun download(c:Context,onProgress:(Long)->Unit,onVerify:()->Unit,cancelled:()->Boolean)=lock.withLock{
         if(ready(c))return@withLock
-        require(c.filesDir.usableSpace>modelBytes+150_000_000L){"Spazio insufficiente: libera almeno 750 MB"}
         require(GemmaLicense.accepted(c)){"Accetta prima la licenza Gemma"}
+        val candidate=staged(c)
+        if(candidate.exists()){
+            if(runCatching{verify(candidate)}.isSuccess){
+                check(!cancelled()){"Download annullato"}
+                onVerify()
+                activate(c,candidate)
+                return@withLock
+            }
+            candidate.delete()
+        }
+        require(c.filesDir.usableSpace>modelBytes+150_000_000L){"Spazio insufficiente: libera almeno 750 MB"}
         val temp=File(c.filesDir,"gemma-download.part")
         var connection:java.net.HttpURLConnection?=null
         try{
@@ -91,12 +114,12 @@ internal object LocalEngine {
             check(!cancelled()){"Download annullato"}
             onVerify()
             verify(temp)
-            Engine(EngineConfig(modelPath=temp.absolutePath,backend=Backend.CPU(),cacheDir=c.cacheDir.absolutePath)).use{it.initialize()}
+            check(temp.renameTo(candidate)){"Impossibile preparare il modello"}
             check(!cancelled()){"Download annullato"}
-            check(temp.renameTo(model(c))){"Impossibile salvare il modello"}
+            activate(c,candidate)
         }finally{connection?.disconnect();temp.delete()}
     }
-    fun delete(c:Context)=lock.withLock{model(c).delete()}
+    fun delete(c:Context)=lock.withLock{staged(c).delete();File(c.filesDir,"gemma-download.part").delete();model(c).delete()}
     fun generate(c:Context,prompt:String):String {
         require(prompt.isNotBlank()&&prompt.length<=4000){"Richiesta vuota o troppo lunga"}
         check(lock.tryLock()){"MDO AI è occupata: riprova"}

@@ -97,7 +97,7 @@ class MainActivity:ComponentActivity(){
                                         status=""
                                         if(licenseAccepted)ModelDownload.start(this@MainActivity)
                                         else{importAfterConsent=false;showLicense=true}
-                                    },enabled=!occupied,modifier=Modifier.fillMaxWidth()){Text("Scarica modello")}
+                                    },enabled=!occupied,modifier=Modifier.fillMaxWidth()){Text(if(LocalEngine.prepared(this@MainActivity))"Attiva modello" else "Scarica modello")}
                                 }
                                 if(!download.busy&&!download.complete&&download.message.isNotBlank())Text(download.message,style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
                                 TextButton(onClick={advanced=!advanced},enabled=!occupied,modifier=Modifier.fillMaxWidth()){Text(if(advanced)"Nascondi altre opzioni" else "Altre opzioni")}
