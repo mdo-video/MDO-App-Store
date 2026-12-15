@@ -23,46 +23,62 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
-      - name: Compila e verifica
+      - name: Compila e firma
         id: build
-        run: |
-          set -euo pipefail
-          if [ -z "$KEY" ] || [ -z "$STORE_KEY_PASSWORD" ]; then
-            gradle assembleRelease -Pvc="$GITHUB_RUN_NUMBER" --no-daemon
-            echo "signed=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Build verificata, ma firma OTA non configurata. Nessun APK pubblico."
-          else
-            export STORE_KEY_FILE="$RUNNER_TEMP/mdostore.p12"
-            trap 'rm -f "$STORE_KEY_FILE"' EXIT
-            echo "$KEY" | base64 -d > "$STORE_KEY_FILE"
-            chmod 600 "$STORE_KEY_FILE"
-            gradle assembleRelease -Pvc="$GITHUB_RUN_NUMBER" --no-daemon
-            cp app/build/outputs/apk/release/app-release.apk MDO-App-Store.apk
-            SIGN="$ANDROID_HOME/build-tools/36.0.0/apksigner"
-            "$SIGN" verify --print-certs MDO-App-Store.apk
-            if gh release view --json tagName --jq .tagName > "$RUNNER_TEMP/previous-tag" 2>/dev/null; then
-              gh release download "$(cat "$RUNNER_TEMP/previous-tag")" --pattern MDO-App-Store.apk --dir "$RUNNER_TEMP/previous"
-              OLD=$("$SIGN" verify --print-certs "$RUNNER_TEMP/previous/MDO-App-Store.apk" | grep 'certificate SHA-256 digest')
-              NEW=$("$SIGN" verify --print-certs MDO-App-Store.apk | grep 'certificate SHA-256 digest')
-              test -n "$OLD" && test "$OLD" = "$NEW"
-            fi
-            echo "signed=true" >> "$GITHUB_OUTPUT"
-          fi
         env:
           GH_TOKEN: ${{ github.token }}
           KEY: ${{ secrets.MDO_STORE_KEY_BASE64 }}
           STORE_KEY_PASSWORD: ${{ secrets.MDO_STORE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          export STORE_KEY_FILE="$RUNNER_TEMP/mdostore.p12"
+          trap 'rm -f "$STORE_KEY_FILE"' EXIT
+          RELEASES=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.tag_name | startswith("v1.0.")) | .tag_name')
+          BOOTSTRAP=false
+          if [ -z "$KEY" ] && [ -z "$STORE_KEY_PASSWORD" ]; then
+            if [ -n "$RELEASES" ]; then
+              echo "::error::Recupera la firma originale dai backup cifrati; non verra generata una nuova chiave."
+              exit 1
+            fi
+            export STORE_KEY_PASSWORD=$(openssl rand -hex 32)
+            echo "::add-mask::$STORE_KEY_PASSWORD"
+            keytool -genkeypair -storetype PKCS12 -keystore "$STORE_KEY_FILE" -storepass:env STORE_KEY_PASSWORD -keypass:env STORE_KEY_PASSWORD -alias mdostore -keyalg RSA -keysize 3072 -validity 10000 -dname 'CN=MDO App Store,O=MDO,C=IT'
+            mkdir -p "$RUNNER_TEMP/recovery"
+            cp "$STORE_KEY_FILE" "$RUNNER_TEMP/recovery/signing-recovery.p12"
+            printf %s "$STORE_KEY_PASSWORD" | openssl pkeyutl -encrypt -pubin -inkey tools/recovery-public.pem -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -out "$RUNNER_TEMP/recovery/signing-password.enc"
+            test -s "$RUNNER_TEMP/recovery/signing-password.enc"
+            BOOTSTRAP=true
+          elif [ -n "$KEY" ] && [ -n "$STORE_KEY_PASSWORD" ]; then
+            printf %s "$KEY" | base64 -d > "$STORE_KEY_FILE"
+          else
+            echo "::error::Configurazione firma incompleta"; exit 1
+          fi
+          gradle assembleRelease -Pvc="$GITHUB_RUN_NUMBER" --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk MDO-App-Store.apk
+          SIGN="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          "$SIGN" verify --print-certs MDO-App-Store.apk
+          if [ -n "$RELEASES" ]; then
+            gh release download --pattern MDO-App-Store.apk --dir "$RUNNER_TEMP/previous"
+            OLD=$("$SIGN" verify --print-certs "$RUNNER_TEMP/previous/MDO-App-Store.apk" | grep 'certificate SHA-256 digest')
+            NEW=$("$SIGN" verify --print-certs MDO-App-Store.apk | grep 'certificate SHA-256 digest')
+            test -n "$OLD" && test "$OLD" = "$NEW"
+          fi
+          echo "bootstrap=$BOOTSTRAP" >> "$GITHUB_OUTPUT"
       - name: Pubblica APK firmato
-        if: steps.build.outputs.signed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          BOOTSTRAP: ${{ steps.build.outputs.bootstrap }}
         run: |
+          set -euo pipefail
           TAG="v1.0.$GITHUB_RUN_NUMBER"
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" MDO-App-Store.apk --latest --target "$GITHUB_SHA" --title "MDO App Store 1.0.$GITHUB_RUN_NUMBER" --notes "Catalogo MDO, design Fluid, aggiornamenti centralizzati e OTA dello store."
+          if [ "$BOOTSTRAP" = true ]; then
+            gh release create "$TAG" MDO-App-Store.apk "$RUNNER_TEMP/recovery/signing-recovery.p12" "$RUNNER_TEMP/recovery/signing-password.enc" --draft --target "$GITHUB_SHA" --title "MDO App Store 1.0.$GITHUB_RUN_NUMBER" --notes "Prima release firmata. Catalogo MDO e aggiornamenti centralizzati. I due file recovery sono backup cifrati: non installarli."
+            gh release edit "$TAG" --draft=false --latest
+          else
+            gh release create "$TAG" MDO-App-Store.apk --latest --target "$GITHUB_SHA" --title "MDO App Store 1.0.$GITHUB_RUN_NUMBER" --notes "Aggiornamento MDO App Store."
           fi
       - name: Aggiorna catalogo
-        if: steps.build.outputs.signed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash tools/publish_catalog.sh
