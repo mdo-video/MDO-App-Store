@@ -16,7 +16,7 @@ internal object LocalEngine {
     private val lock=ReentrantLock()
     fun model(c:Context)=File(c.filesDir,"gemma3-1b-int4.litertlm")
     fun ready(c:Context)=model(c).isFile && model(c).length() in 500_000_000L..700_000_000L
-    fun import(c:Context,uri:Uri,onProgress:(Long)->Unit)=lock.withLock {
+    fun importModel(c:Context,uri:Uri,onProgress:(Long)->Unit)=lock.withLock {
         val temp=File(c.filesDir,"gemma-import.part")
         try {
             require(c.filesDir.usableSpace>710_000_000L){"Spazio insufficiente: libera almeno 750 MB"}

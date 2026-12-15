@@ -8,6 +8,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -41,7 +43,7 @@ class MainActivity:ComponentActivity(){
             if(uri!=null&&!busy){
                 busy=true;status="Importazione e verifica del modello";progress=0
                 scope.launch{
-                    val result=withContext(Dispatchers.IO){runCatching{LocalEngine.import(this@MainActivity,uri){n->runOnUiThread{progress=n}}}}
+                    val result=withContext(Dispatchers.IO){runCatching{LocalEngine.importModel(this@MainActivity,uri){n->runOnUiThread{progress=n}}}}
                     ready=LocalEngine.ready(this@MainActivity);busy=false
                     status=result.fold({"Gemma pronta · offline"},{it.message?:"Importazione non riuscita"})
                 }
@@ -58,6 +60,7 @@ class MainActivity:ComponentActivity(){
                         Text("MDO AI",style=MaterialTheme.typography.headlineLarge,fontWeight=FontWeight.Bold)
                         Text(if(ready)"Gemma 3 1B · Locale · Offline" else "Gemma 3 1B · Modello da importare",color=colors.onSurfaceVariant)
                         if(tab==1||!ready){
+                            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)){
                             Card(shape=RoundedCornerShape(24.dp)){Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(9.dp)){
                                 Text("Gemma 3 1B IT · INT4",style=MaterialTheme.typography.titleLarge)
                                 Text("Circa 584 MB, separati dall'app. Accetta la licenza Gemma su Hugging Face, scarica il file indicato e importalo una volta.")
@@ -78,6 +81,7 @@ class MainActivity:ComponentActivity(){
                                     }
                                 }
                             }}
+                            }
                         }else{
                             LazyColumn(Modifier.weight(1f).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)){
                                 if(messages.isEmpty())item{Text("Scrivi una domanda. L'elaborazione avviene sul dispositivo.")}
@@ -101,7 +105,7 @@ class MainActivity:ComponentActivity(){
                     }
                 }
             }
-            if(remove)AlertDialog(onDismissRequest={remove=false},title={Text("Rimuovere il modello?")},text={Text("Libera circa 584 MB. Potrai importarlo di nuovo.")},confirmButton={TextButton(onClick={remove=false;LocalEngine.delete(this@MainActivity);ready=false;messages.clear();status=""}){Text("Rimuovi")}},dismissButton={TextButton(onClick={remove=false}){Text("Annulla")}})
+            if(remove)AlertDialog(onDismissRequest={remove=false},title={Text("Rimuovere il modello?")},text={Text("Libera circa 584 MB. Potrai importarlo di nuovo.")},confirmButton={TextButton(onClick={remove=false;busy=true;scope.launch{val result=withContext(Dispatchers.IO){runCatching{LocalEngine.delete(this@MainActivity)}};ready=LocalEngine.ready(this@MainActivity);busy=false;messages.clear();status=result.fold({if(ready)"Impossibile rimuovere il modello" else "Modello rimosso"},{it.message.orEmpty()})}}){Text("Rimuovi")}},dismissButton={TextButton(onClick={remove=false}){Text("Annulla")}})
         }
     }
 }
