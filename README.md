@@ -11,3 +11,6 @@ MDO AI Core condiviso, canale beta e PC/web non ancora implementati. OTA esisten
 
 ## Interfaccia compatta
 Home con riepilogo, ricerca, filtri Tutte/Installate/Da installare e liste raggruppate; aggiornamenti in scheda dedicata. Preferenze per app nei dettagli toccando la riga. Palette coerente con Fluid. La CI senza segreti compila ma non sostituisce la firma originale.
+
+## Recupero firma senza PC
+In Settings → Secrets and variables → Actions creare il secret `MDO_STORE_RECOVERY_PRIVATE` con il contenuto integrale del file PEM privato di recupero già consegnato al proprietario. Non pubblicare né inviare la chiave in chat. Avviare il workflow release. La CI recupera il keystore cifrato di v1.0.2, decifra la password sul runner, verifica che la firma corrisponda alla release precedente e cancella i file temporanei. Non viene creata una nuova chiave. Senza il secret viene eseguita soltanto una build non firmata.

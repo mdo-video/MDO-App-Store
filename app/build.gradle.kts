@@ -7,7 +7,7 @@ android {
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     val keyFile = System.getenv("STORE_KEY_FILE")
-    if (!keyFile.isNullOrBlank()) {
+    if (!keyFile.isNullOrBlank() && file(keyFile).isFile) {
         signingConfigs { create("releaseKey") { storeFile = file(keyFile); storePassword = System.getenv("STORE_KEY_PASSWORD"); keyAlias = "mdostore"; keyPassword = System.getenv("STORE_KEY_PASSWORD") } }
         buildTypes { getByName("release") { signingConfig = signingConfigs.getByName("releaseKey") } }
     }

@@ -27,18 +27,26 @@ jobs:
         id: build
         env:
           GH_TOKEN: ${{ github.token }}
+          RECOVERY_KEY: ${{ secrets.MDO_STORE_RECOVERY_PRIVATE }}
           KEY: ${{ secrets.MDO_STORE_KEY_BASE64 }}
           STORE_KEY_PASSWORD: ${{ secrets.MDO_STORE_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           umask 077
           export STORE_KEY_FILE="$RUNNER_TEMP/mdostore.p12"
-          trap 'rm -f "$STORE_KEY_FILE"' EXIT
+          trap 'rm -f "$STORE_KEY_FILE" "$RUNNER_TEMP/recovery-private.pem" "$RUNNER_TEMP/signing-password.enc" "$RUNNER_TEMP/signing-recovery.p12"' EXIT
           RELEASES=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.tag_name | startswith("v1.0.")) | .tag_name')
           BOOTSTRAP=false
-          if [ -z "$KEY" ] && [ -z "$STORE_KEY_PASSWORD" ]; then
+          if [ -n "$RECOVERY_KEY" ] && [ -n "$RELEASES" ] && [ -z "$KEY" ] && [ -z "$STORE_KEY_PASSWORD" ]; then
+            printf '%s\n' "$RECOVERY_KEY" > "$RUNNER_TEMP/recovery-private.pem"
+            gh release download v1.0.2 --pattern signing-recovery.p12 --pattern signing-password.enc --dir "$RUNNER_TEMP"
+            export STORE_KEY_PASSWORD=$(openssl pkeyutl -decrypt -inkey "$RUNNER_TEMP/recovery-private.pem" -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -in "$RUNNER_TEMP/signing-password.enc")
+            echo "::add-mask::$STORE_KEY_PASSWORD"
+            mv "$RUNNER_TEMP/signing-recovery.p12" "$STORE_KEY_FILE"
+            rm -f "$RUNNER_TEMP/recovery-private.pem" "$RUNNER_TEMP/signing-password.enc"
+          elif [ -z "$KEY" ] && [ -z "$STORE_KEY_PASSWORD" ]; then
             if [ -n "$RELEASES" ]; then
-              gradle assembleRelease -Pvc="$GITHUB_RUN_NUMBER" --no-daemon
+              env -u STORE_KEY_FILE gradle assembleRelease -Pvc="$GITHUB_RUN_NUMBER" --no-daemon
               echo "::warning::Compilazione verificata; pubblicazione bloccata finché non viene recuperata la firma originale."
               echo "publish=false" >> "$GITHUB_OUTPUT"
               exit 0
