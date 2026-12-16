@@ -220,17 +220,16 @@ internal object Store {
         recentQueue[e.pkg]=android.os.SystemClock.elapsedRealtime()
         prefs(c).edit().remove("declined:"+e.pkg).remove("retry:"+e.pkg).putBoolean("show:"+e.pkg,true).apply()
         status(c,e.pkg,"In coda…")
-        val w=OneTimeWorkRequestBuilder<ManualWorker>().addTag(JOB_TAG).addTag(PKG_TAG+e.pkg).setInputData(workDataOf("pkg" to e.pkg)).setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build()
+        val w=OneTimeWorkRequestBuilder<ManualWorker>().setBackoffCriteria(BackoffPolicy.LINEAR,10,TimeUnit.SECONDS).addTag(JOB_TAG).addTag(PKG_TAG+e.pkg).setInputData(workDataOf("pkg" to e.pkg)).setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build()
         WorkManager.getInstance(c).enqueueUniqueWork("install:"+e.pkg,ExistingWorkPolicy.KEEP,w)
     }
-    fun requestBatch(c:Context,entries:List<Entry>){
+    fun requestBatch(c:Context,entries:List<Entry>,installReady:Boolean=entries.all{hasPreparedApk(c,it)}){
         val candidates=entries.filter{update(c,it)&&compatible(it)&&!sessionPending(c,it.pkg)&&!working.contains(it.pkg)}
         if(candidates.isEmpty())return
-        if(Build.VERSION.SDK_INT<29||candidates.size==1){candidates.forEach{request(c,it)};return}
         candidates.forEach{status(c,it.pkg,"In coda…");prefs(c).edit().remove("declined:"+it.pkg).remove("retry:"+it.pkg).apply()}
-        val builder=OneTimeWorkRequestBuilder<BatchWorker>().addTag(JOB_TAG).setInputData(workDataOf("packages" to candidates.map{it.pkg}.toTypedArray())).setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+        val builder=OneTimeWorkRequestBuilder<BatchWorker>().addTag(JOB_TAG).setInputData(workDataOf("packages" to candidates.map{it.pkg}.toTypedArray(),"installReady" to installReady)).setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
         candidates.forEach{builder.addTag(PKG_TAG+it.pkg);recentQueue[it.pkg]=android.os.SystemClock.elapsedRealtime()}
-        val w=builder.build()
+        val w=builder.setBackoffCriteria(BackoffPolicy.LINEAR,10,TimeUnit.SECONDS).build()
         WorkManager.getInstance(c).enqueueUniqueWork("install-batch",ExistingWorkPolicy.KEEP,w)
     }
     @Synchronized fun installBatch(c:Context,entries:List<Entry>,stopped:()->Boolean){
@@ -267,13 +266,33 @@ internal object Store {
             if(!committed){runCatching{pi.abandonSession(parent)};staged.forEach{finishSession(c,it.pkg);prefs(c).edit().remove("batch:"+it.pkg).apply();status(c,it.pkg,"Aggiornamento da riprendere")}}
         }
     }
-    @Synchronized fun install(c:Context,e:Entry,automatic:Boolean,parent:Int=-1,stopped:()->Boolean){
+    // Do not create another committed session while Android is processing or
+    // requesting confirmation for a previous one (including old group sessions).
+    fun anySessionPending(c:Context):Boolean =
+        c.packageManager.packageInstaller.mySessions.isNotEmpty()
+    @Synchronized fun submit(c:Context,e:Entry,automatic:Boolean,prepareOnly:Boolean=false,stopped:()->Boolean):Boolean {
+        if(!prepareOnly&&anySessionPending(c))return false
+        install(c,e,automatic,prepareOnly=prepareOnly,stopped=stopped)
+        return true
+    }
+    fun awaitSession(c:Context,stopped:()->Boolean):Boolean {
+        val deadline=android.os.SystemClock.elapsedRealtime()+45000
+        while(anySessionPending(c)){
+            if(stopped()||android.os.SystemClock.elapsedRealtime()>=deadline)return false
+            if(c.packageManager.packageInstaller.mySessions.any{session->
+                session.appPackageName?.let{msg(c,it).startsWith("Conferma Android")}==true
+            })return false
+            try{Thread.sleep(500)}catch(e:InterruptedException){Thread.currentThread().interrupt();return false}
+        }
+        return true
+    }
+    @Synchronized fun install(c:Context,e:Entry,automatic:Boolean,parent:Int=-1,prepareOnly:Boolean=false,stopped:()->Boolean){
         require(compatible(e)){"Android non compatibile"}
         require(c.packageManager.canRequestPackageInstalls()){ "Abilita installazione app da questa fonte" }
         val installed=info(c,e.pkg)
         if(installed!=null&&code(installed)>=e.code){clearDownloads(c,e.pkg,e.code);status(c,e.pkg,"Aggiornata");return}
         if(automatic&&(installed==null||!auto(c)||!enabled(c,e)))return
-        if(automatic&&!silentEligible(c,e)){status(c,e.pkg,"Richiede passaggio allo store o compatibilità Android");return}
+        if(automatic&&!prepareOnly&&!silentEligible(c,e)){status(c,e.pkg,"Richiede passaggio allo store o compatibilità Android");return}
         if(sessionPending(c,e.pkg))return
         if(installed!=null)require(signers(installed)==setOf(e.signer)){"Firma diversa: aggiornamento bloccato, nessun dato cancellato"}
         val tmp=cachedApk(c,e)
@@ -298,6 +317,7 @@ internal object Store {
             if(current!=null&&code(current)>=e.code){clearDownloads(c,e.pkg,e.code);status(c,e.pkg,"Aggiornata");return}
             if(current!=null)require(signers(current)==setOf(e.signer)){"Firma installata cambiata"}
             if(automatic&&current==null)return
+            if(prepareOnly){status(c,e.pkg,"APK verificato · pronto per installazione");return}
             val pi=c.packageManager.packageInstaller
             val params=PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply{
                 setAppPackageName(e.pkg);setSize(e.bytes)
@@ -320,23 +340,63 @@ internal object Store {
     }
 }
 class ManualWorker(c:Context,p:WorkerParameters):Worker(c,p){override fun doWork():Result{
+    val c=applicationContext
     val pkg=inputData.getString("pkg")?:return Result.failure()
-    return try{val entry=Store.refresh(applicationContext).firstOrNull{it.pkg==pkg}?:error("App non disponibile nel catalogo");Store.install(applicationContext,entry,false){isStopped};Result.success()}catch(e:Exception){Store.status(applicationContext,pkg,e.message?:"Installazione non riuscita");Result.failure()}
+    return try{
+        val entry=Store.cached(c).firstOrNull{it.pkg==pkg}?:Store.refresh(c).firstOrNull{it.pkg==pkg}?:error("App non disponibile nel catalogo")
+        if(Store.info(c,pkg)?.let{Store.code(it)>=entry.code}==true)return Result.success()
+        if(Store.sessionPending(c,pkg))return Result.success()
+        if(!Store.submit(c,entry,false){isStopped})return Result.retry()
+        Result.success()
+    }catch(e:Exception){Store.status(c,pkg,"Installazione non riuscita: "+(e.message?:"errore"));Result.failure()}
 }}
 class BatchWorker(c:Context,p:WorkerParameters):Worker(c,p){override fun doWork():Result{
     val c=applicationContext
     val pkgs=inputData.getStringArray("packages")?.toSet()?:return Result.failure()
-    return try{Store.installBatch(c,Store.refresh(c).filter{it.pkg in pkgs}){isStopped};Result.success()}
-    catch(e:Exception){pkgs.forEach{Store.status(c,it,e.message?:"Aggiornamento di gruppo non riuscito")};Result.failure()}
+    // Legacy queued work without the new flag is treated as an explicit install.
+    val installing=inputData.getBoolean("installReady",true)
+    val entries=Store.cached(c).ifEmpty{try{Store.refresh(c)}catch(e:Exception){return Result.retry()}}
+        .filter{it.pkg in pkgs}.sortedBy{it.pkg==c.packageName}
+    for(e in entries){
+        if(isStopped)return Result.retry()
+        if(!Store.update(c,e)||!Store.compatible(e))continue
+        if(installing){
+            if(Store.prefs(c).getLong("declined:"+e.pkg,-1)==e.code||
+               Store.prefs(c).getLong("retry:"+e.pkg,0)>System.currentTimeMillis()||
+               Store.msg(c,e.pkg).startsWith("Installazione non riuscita"))continue
+            if(!Store.awaitSession(c){isStopped})return Result.retry()
+            if(!Store.update(c,e))continue
+            // A confirmation or failure callback may have arrived while waiting.
+            if(Store.prefs(c).getLong("declined:"+e.pkg,-1)==e.code||
+               Store.prefs(c).getLong("retry:"+e.pkg,0)>System.currentTimeMillis())continue
+        }
+        try{
+            if(!Store.submit(c,e,false,prepareOnly=!installing){isStopped})return Result.retry()
+            if(installing&&!Store.awaitSession(c){isStopped})return Result.retry()
+        }catch(ex:Exception){
+            Store.status(c,e.pkg,"Installazione non riuscita: "+(ex.message?:"errore"))
+        }
+    }
+    return Result.success()
 }}
 class AutoWorker(c:Context,p:WorkerParameters):Worker(c,p){override fun doWork():Result{
     val c=applicationContext;if(!Store.auto(c))return Result.success()
+    if(Store.queuedPackages(c).isNotEmpty())return Result.retry()
     val entries=try{Store.refresh(c)}catch(e:Exception){return Result.retry()}
     if(!c.packageManager.canRequestPackageInstalls())return Result.success()
-    for(e in entries.filter{Store.update(c,it)&&Store.enabled(c,it)&&Store.compatible(it)&&!Store.sessionPending(c,it.pkg)}.sortedBy{it.pkg==c.packageName}){
+    for(e in entries.filter{Store.update(c,it)&&Store.enabled(c,it)&&Store.compatible(it)}.sortedBy{it.pkg==c.packageName}){
         if(isStopped||!Store.auto(c))break
+        if(Store.queuedPackages(c).isNotEmpty())return Result.retry()
         if(Store.prefs(c).getLong("declined:"+e.pkg,-1)==e.code||Store.prefs(c).getLong("retry:"+e.pkg,0)>System.currentTimeMillis())continue
-        try{Store.install(c,e,true){isStopped}}catch(ex:Exception){Store.status(c,e.pkg,ex.message?:"Errore aggiornamento");Store.prefs(c).edit().putLong("retry:"+e.pkg,System.currentTimeMillis()+30*60*1000).apply()}
+        try{
+            if(!Store.silentEligible(c,e)){
+                if(!Store.hasPreparedApk(c,e))Store.submit(c,e,true,prepareOnly=true){isStopped}
+                continue
+            }
+            if(!Store.awaitSession(c){isStopped})return Result.retry()
+            if(!Store.submit(c,e,true){isStopped})return Result.retry()
+            if(!Store.awaitSession(c){isStopped})return Result.retry()
+        }catch(ex:Exception){Store.status(c,e.pkg,ex.message?:"Errore aggiornamento");Store.prefs(c).edit().putLong("retry:"+e.pkg,System.currentTimeMillis()+30*60*1000).apply()}
     };return Result.success()
 }}
 class InstallResult:BroadcastReceiver(){

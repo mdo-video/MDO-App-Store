@@ -114,6 +114,9 @@ class MainActivity:ComponentActivity(){
         val updates=entries.filter{e->installed[e]?.let{Store.code(it)<e.code}==true}
         val states=remember(tick,entries,queued){entries.associateWith{Store.uiState(this@MainActivity,it,installed[it],queued)}}
         val actionable=updates.filter{states[it]?.phase in setOf(Store.Phase.UPDATE,Store.Phase.RESUME)&&!Store.sessionPending(this@MainActivity,it.pkg)}
+        val readyCount=actionable.count{Store.hasPreparedApk(this@MainActivity,it)}
+        val allReady=actionable.isNotEmpty()&&readyCount==actionable.size
+        val queueActive=updates.any{states[it]?.phase in setOf(Store.Phase.QUEUED,Store.Phase.DOWNLOADING,Store.Phase.INSTALLING)}
         val awaiting=updates.filter{states[it]?.phase==Store.Phase.CONFIRM||states[it]?.phase==Store.Phase.RESUME&&Store.sessionPending(this@MainActivity,it.pkg)}
         val dark=theme==2||(theme==0&&isSystemInDarkTheme())
         val colors=if(dark)darkColorScheme(primary=Color(0xFFA8ECDC),onPrimary=Color(0xFF123B36),primaryContainer=Color(0xFF17483F),onPrimaryContainer=Color(0xFFB9F5DD),secondaryContainer=Color(0xFF29413C),onSecondaryContainer=Color(0xFFD8EDE6),background=Color(0xFF101B19),surface=Color(0xFF101B19),surfaceContainer=Color(0xFF1E2C29),outlineVariant=Color(0xFF344C46)) else lightColorScheme(primary=Color(0xFF176B58),onPrimary=Color.White,primaryContainer=Color(0xFFD4F7E9),onPrimaryContainer=Color(0xFF153D34),secondaryContainer=Color(0xFFDDECE4),onSecondaryContainer=Color(0xFF234139),background=Color(0xFFF4F9F6),surface=Color(0xFFF4F9F6),surfaceContainer=Color(0xFFE7F0EB),outlineVariant=Color(0xFFC5D5CD))
@@ -159,9 +162,11 @@ class MainActivity:ComponentActivity(){
                                     Text(if(updates.isEmpty())"Tutto aggiornato" else "${updates.size} aggiornamenti disponibili",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
                                     Text(if(auto)"Automatici attivi" else "Automatici disattivati",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
                                     val migration=updates.count{!Store.silentEligible(this@MainActivity,it)}
-                                    if(migration>0)Text("$migration app richiedono il primo passaggio allo store o un target Android compatibile. Aggiorna tutte per usare una sessione di gruppo.",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
-                                    if(actionable.isNotEmpty())Button(onClick={if(!packageManager.canRequestPackageInstalls())authorize(actionable) else{Store.requestBatch(this@MainActivity,actionable);tick++}},modifier=Modifier.fillMaxWidth()){Text("Aggiorna tutte")}
-                                    if(awaiting.isNotEmpty())OutlinedButton(onClick={Store.recoverSession(this@MainActivity,awaiting.first());tick++},modifier=Modifier.fillMaxWidth()){Text("Continua installazione")}
+                                    if(migration>0)Text("$migration app potrebbero richiedere una conferma Android iniziale. Lo Store aggiorna in sequenza.",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                                    if(queueActive){LinearProgressIndicator(Modifier.fillMaxWidth());Text("Coda aggiornamenti attiva · una app alla volta",style=MaterialTheme.typography.bodySmall)}
+                                    if(actionable.isNotEmpty()&&!queueActive)Button(onClick={if(!packageManager.canRequestPackageInstalls())authorize(actionable) else{Store.requestBatch(this@MainActivity,actionable,allReady);tick++}},modifier=Modifier.fillMaxWidth()){Text(if(allReady)"Installa tutte" else "Aggiorna tutte")}
+                                    if(readyCount>0&&!queueActive)Text("$readyCount APK pronti · nessun nuovo download necessario per questi file",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                                    if(awaiting.isNotEmpty())OutlinedButton(onClick={Store.recoverSession(this@MainActivity,awaiting.first());tick++},modifier=Modifier.fillMaxWidth()){Text("Conferma Android richiesta")}
                                 }}}
                             }
                             val filtered=entries.filter{it.name.contains(query,true)||it.repo.contains(query,true)}
@@ -182,7 +187,7 @@ class MainActivity:ComponentActivity(){
                                             val action=when(state.phase){
                                                 Store.Phase.READY->"Apri";Store.Phase.AVAILABLE->"Installa";Store.Phase.UPDATE->"Aggiorna"
                                                 Store.Phase.QUEUED->"In coda";Store.Phase.DOWNLOADING->"Download";Store.Phase.INSTALLING->"Installazione"
-                                                Store.Phase.CONFIRM->"Conferma";Store.Phase.RESUME->"Continua";Store.Phase.UNSUPPORTED->"Non compatibile"
+                                                Store.Phase.CONFIRM->"Conferma";Store.Phase.RESUME->if(Store.sessionPending(this@MainActivity,e.pkg))"Continua" else "Installa";Store.Phase.UNSUPPORTED->"Non compatibile"
                                             }
                                             if(index>0)HorizontalDivider(Modifier.padding(horizontal=12.dp),color=colors.outlineVariant.copy(alpha=.55f))
                                             Row(Modifier.fillMaxWidth().clickable{if(info!=null)openApp(e) else selected=e}.heightIn(min=70.dp).padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
