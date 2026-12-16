@@ -165,12 +165,19 @@ for spec in specs:
                     print(f'::warning::{repo}: downgrade, firma modificata o build diversa con stesso versionCode; conservato catalogo precedente');fresh.append(prior);continue
                 icon=''
                 method='android-v1'
+                # First extract the current APK icon without starting any app.
                 try:
-                    icon=render_native(file)
-                except Exception as exc:
-                    print(f'::warning::{label}: renderer nativo: {str(exc)[:200]}')
                     icon=extract_icon(file,badge)
                     method='apk-original'
+                except Exception:pass
+                if not valid_icon(icon):
+                    try:
+                        icon=render_native(file)
+                        method='android-v1'
+                    except Exception as exc:
+                        print(f'::warning::{label}: renderer nativo: {str(exc)[:200]}')
+                # A verified previous icon is allowed if the same signed app
+                # is updated; it must never prevent distribution of an APK.
                 if not valid_icon(icon) and repo=='TorchTest':
                     icon=torch_source_icon();method='official-source'
                 if not valid_icon(icon) and prior and valid_icon(prior.get('icon','')):

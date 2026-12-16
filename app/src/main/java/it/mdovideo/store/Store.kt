@@ -249,7 +249,7 @@ internal object Store {
                 if(stopped())error("Aggiornamento annullato")
                 if(!update(c,e)||sessionPending(c,e.pkg))continue
                 try{
-                    install(c,e,false,parent,stopped)
+                    install(c,e,false,parent,stopped=stopped)
                     if(pi.mySessions.any{it.appPackageName==e.pkg&&it.parentSessionId==parent})staged.add(e)
                 }catch(ex:Exception){status(c,e.pkg,ex.message?:"Preparazione non riuscita")}
             }
