@@ -38,9 +38,11 @@ public final class IconActivity extends Activity {
         } catch(Throwable e) {
             out.delete();result="ERROR: "+e.getClass().getSimpleName()+": "+e.getMessage();
         }
-        try(FileOutputStream file=new FileOutputStream(done)) {
+        File marker=new File(getFilesDir(),"result.tmp");
+        try(FileOutputStream file=new FileOutputStream(marker)) {
             file.write(result.getBytes(StandardCharsets.UTF_8));
         }catch(Exception ignored){}
+        marker.renameTo(done);
         finish();
     }
 }

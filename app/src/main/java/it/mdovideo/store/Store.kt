@@ -27,7 +27,7 @@ internal data class Entry(val name:String,val repo:String,val pkg:String,val ver
 }
 internal object Store {
     const val catalogUrl="https://github.com/mdo-video/MDO-App-Store/releases/download/catalog-v1/catalog.json"
-    private val repos=setOf("Rifornimento","PromptBox","Acqua","MDO-Skip","Share","Silent","MotionCues","Vicino","Doppia","KelvinMeter","Dimmer","Booth","ClaudeChat","TorchTest","DriveBridge","Torcia","BoothDedicheTV","BoothDediche-Android-8","MDO-App-Store")
+    private val repos=setOf("Rifornimento","PromptBox","Acqua","MDO-Skip","Share","Silent","MotionCues","Vicino","Doppia","KelvinMeter","Dimmer","Booth","TorchTest","DriveBridge","Torcia","BoothDedicheTV","BoothDediche-Android-8","MDO-App-Store")
     fun prefs(c:Context)=c.getSharedPreferences("mdo-store",Context.MODE_PRIVATE)
     fun auto(c:Context)=prefs(c).getBoolean("auto",true)
     fun wifi(c:Context)=prefs(c).getBoolean("wifi",false)
@@ -72,7 +72,7 @@ internal object Store {
     fun parse(raw:String):List<Entry>{
         val root=JSONObject(raw);require(root.getInt("schema")==1)
         val a=root.getJSONArray("apps");require(a.length()<=60)
-        val result=(0 until a.length()).map { Entry.read(a.getJSONObject(it)) }
+        val result=(0 until a.length()).map { Entry.read(a.getJSONObject(it)) }.filterNot{it.repo=="ClaudeChat"}
         require(result.map{it.pkg}.distinct().size==result.size)
         result.forEach{ e->
             require(e.repo in repos && e.pkg.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+")))

@@ -22,19 +22,29 @@ def render_native(apk):
     # Stream to the helper's private directory, avoiding scoped-storage restrictions.
     with open(apk,'rb') as src:
         subprocess.run(['adb','exec-in','run-as',PKG,'sh','-c','"cat > files/input.apk"'],stdin=src,check=True,timeout=180)
-    adb('shell','am','start','-n',PKG+'/.IconActivity')
+    # Check that the complete APK reached the private directory before rendering.
+    remote=adb('shell','run-as',PKG,'stat','-c','%s','files/input.apk').decode().strip()
+    if int(remote)!=apk.stat().st_size:raise RuntimeError('APK transfer incomplete')
+    launch=adb('shell','am','start','-W','-n',PKG+'/.IconActivity').decode('utf-8','replace')
+    if 'Error:' in launch:raise RuntimeError(launch)
     try:
-        for i in range(60):
+        for i in range(100):
             result=subprocess.run(['adb','exec-out','run-as',PKG,'cat','files/result.txt'],capture_output=True,timeout=10)
-            if result.returncode==0 and result.stdout:
-                status=result.stdout.decode('utf-8','replace')
-                if status!='OK':raise RuntimeError(status)
+            status=result.stdout.decode('utf-8','replace').strip()
+            # adb exec-out can report exit 0 even for remote cat failures.
+            # Only the helper's explicit sentinel is authoritative.
+            if status.startswith('ERROR:'):raise RuntimeError(status)
+            if status=='OK':
                 data=adb('exec-out','run-as',PKG,'cat','files/icon.png')
-                icon=base64.b64encode(data).decode('ascii')
+                with Image.open(io.BytesIO(data)) as im:
+                    out=io.BytesIO()
+                    im.convert('RGBA').save(out,format='PNG',optimize=True)
+                icon=base64.b64encode(out.getvalue()).decode('ascii')
                 if not valid_icon(icon):raise RuntimeError('Invalid native launcher PNG')
                 return icon
             time.sleep(0.5)
-        raise RuntimeError('Native icon renderer timed out')
+        logs=adb('logcat','-d','-t','150').decode('utf-8','replace')
+        raise RuntimeError('Native icon renderer timed out: '+logs[-2000:])
     finally:
         adb('shell','am','force-stop',PKG)
         adb('shell','run-as',PKG,'rm','-f','files/input.apk','files/icon.png','files/result.txt')

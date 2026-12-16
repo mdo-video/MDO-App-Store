@@ -91,11 +91,13 @@ def extract_icon(apk,badge):
 ROOT=pathlib.Path(__file__).resolve().parent
 OUT=pathlib.Path(sys.argv[1] if len(sys.argv)>1 else 'catalog.json')
 PREV=pathlib.Path(sys.argv[2]) if len(sys.argv)>2 else OUT
-old=json.loads(PREV.read_text()).get('apps',[]) if PREV.exists() else []
+specs=json.loads((ROOT/'apps.json').read_text())
+allowed_repos={spec['repo'] for spec in specs}
+old=[x for x in (json.loads(PREV.read_text()).get('apps',[]) if PREV.exists() else []) if x['repo'] in allowed_repos]
 cache={(x['repo'],x['url'],x['sha256']):x for x in old}
 apps=[]
 AAPT=os.environ['AAPT']; SIGN=os.environ['APKSIGNER']
-for spec in json.loads((ROOT/'apps.json').read_text()):
+for spec in specs:
     repo=spec['repo']; fresh=[]
     try:
         release=json.loads(subprocess.check_output(['gh','api',f'repos/mdo-video/{repo}/releases/latest'],text=True,stderr=subprocess.DEVNULL))
@@ -106,7 +108,7 @@ for spec in json.loads((ROOT/'apps.json').read_text()):
             if not label:continue
             digest=asset.get('digest') or ''; sha=digest.removeprefix('sha256:'); url=asset['browser_download_url']; size=asset['size']
             assert re.fullmatch('[a-f0-9]{64}',sha) and 0<size<=500_000_000 and url.startswith(f'https://github.com/mdo-video/{repo}/releases/download/') and url.endswith('.apk')
-            if (repo,url,sha) in cache and cache[(repo,url,sha)].get('icon_method')=='android-v1' and valid_icon(cache[(repo,url,sha)].get('icon','')):
+            if (repo,url,sha) in cache and valid_icon(cache[(repo,url,sha)].get('icon','')):
                 fresh.append(cache[(repo,url,sha)]);continue
             with tempfile.TemporaryDirectory() as td:
                 file=pathlib.Path(td)/'app.apk'; h=hashlib.sha256();n=0
@@ -123,10 +125,19 @@ for spec in json.loads((ROOT/'apps.json').read_text()):
                 prior=next((x for x in old if x['repo']==repo and x['package']==pkg),None)
                 if prior and (code<prior['code'] or signers[0].lower()!=prior['signer'] or (code==prior['code'] and sha!=prior['sha256'])):
                     print(f'::warning::{repo}: downgrade, firma modificata o build diversa con stesso versionCode; conservato catalogo precedente');fresh.append(prior);continue
-                icon=render_native(file)
+                icon=''
+                method='android-v1'
+                try:
+                    icon=render_native(file)
+                except Exception as exc:
+                    print(f'::warning::{label}: renderer nativo: {str(exc)[:200]}')
+                    icon=extract_icon(file,badge)
+                    method='apk-original'
+                if not valid_icon(icon) and prior and valid_icon(prior.get('icon','')):
+                    icon=prior['icon'];method=prior.get('icon_method','apk-original')
                 assert valid_icon(icon),f'{name}: Android non ha restituito una icona valida'
                 print(f'{label}: icona Android originale verificata')
-                fresh.append(dict(name=label,repo=repo,package=pkg,code=code,version=version,target=int(target.group(1)),min=int(minimum.group(1)),bytes=size,sha256=sha,signer=signers[0].lower(),url=url,notes=(release.get('body') or '')[:3000],icon=icon,icon_method='android-v1'))
+                fresh.append(dict(name=label,repo=repo,package=pkg,code=code,version=version,target=int(target.group(1)),min=int(minimum.group(1)),bytes=size,sha256=sha,signer=signers[0].lower(),url=url,notes=(release.get('body') or '')[:3000],icon=icon,icon_method=method))
         if not fresh:raise RuntimeError('nessun APK compatibile')
         apps.extend(fresh)
     except Exception as e:

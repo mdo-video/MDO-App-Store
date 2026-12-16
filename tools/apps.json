@@ -102,11 +102,6 @@
     }
   },
   {
-    "repo": "ClaudeChat",
-    "name": "ClaudeChat",
-    "pattern": "ClaudeChat-[0-9]+\\.apk"
-  },
-  {
     "repo": "DriveBridge",
     "name": "DriveBridge",
     "pattern": "(?i)DriveBridge(?:[-_a-z0-9.]+)?\\.apk"
