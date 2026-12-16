@@ -1,5 +1,5 @@
 """Render actual APK resources on an Android emulator. Never install target APKs."""
-import base64, io, subprocess, time
+import base64, hashlib, io, subprocess, time
 from PIL import Image
 PKG='it.mdovideo.iconrenderer'
 
@@ -19,14 +19,34 @@ def render_native(apk):
     adb('shell','am','force-stop',PKG)
     adb('shell','run-as',PKG,'mkdir','-p','files')
     adb('shell','run-as',PKG,'rm','-f','files/result.txt','files/result.tmp','files/icon.png','files/input.apk')
-    # Shell v2 with no PTY transports raw stdin AND the remote exit status.
-    # A single quoted remote command prevents redirection by the outer shell.
-    command=f"run-as {PKG} sh -c 'cat > files/input.apk'"
+    # Use adb's file-transfer protocol rather than relying on exec-in stdin.
+    # The shell reads its staging file; run-as writes to the helper's private directory.
+    remote_path='/data/local/tmp/mdo-icon-input.apk'
+    errors=[]
     with open(apk,'rb') as src:
-        result=subprocess.run(['adb','shell','-T',command],stdin=src,capture_output=True,check=True,timeout=240)
-    remote=adb('shell','run-as',PKG,'stat','-c','%s','files/input.apk').decode().strip()
-    if int(remote)!=apk.stat().st_size:raise RuntimeError(f'APK transfer incomplete: {remote} vs {apk.stat().st_size}')
-    print(f'APK transfer verified: {remote} bytes',flush=True)
+        expected=hashlib.file_digest(src,'sha256').hexdigest()
+    def verify_transfer():
+        size=adb('shell','run-as',PKG,'stat','-c','%s','files/input.apk').decode().strip()
+        digest=adb('shell','run-as',PKG,'sha256sum','files/input.apk').decode().split()[0]
+        if int(size)!=apk.stat().st_size or digest!=expected:
+            raise RuntimeError('APK transfer integrity check failed')
+    try:
+        try:
+            adb('push',str(apk),remote_path,timeout=240)
+            adb('shell','-T',f'cat {remote_path} | run-as {PKG} tee files/input.apk >/dev/null',timeout=240)
+            verify_transfer()
+        except Exception as exc:
+            errors.append(str(exc))
+            adb('shell','run-as',PKG,'rm','-f','files/input.apk')
+            try:
+                with open(apk,'rb') as src:
+                    subprocess.run(['adb','shell','-T',f'run-as {PKG} tee files/input.apk >/dev/null'],stdin=src,capture_output=True,check=True,timeout=240)
+                verify_transfer()
+            except Exception as fallback:
+                raise RuntimeError('Both APK transfer methods failed: '+repr(errors+[str(fallback)])) from fallback
+        print(f'APK transfer verified: {apk.stat().st_size} bytes, SHA-256 OK',flush=True)
+    finally:
+        adb('shell','rm','-f',remote_path)
     launch=adb('shell','am','start','-W','-n',PKG+'/.IconActivity').decode('utf-8','replace')
     if 'Error:' in launch:raise RuntimeError(launch)
     try:

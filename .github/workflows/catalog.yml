@@ -1,6 +1,15 @@
 name: Aggiorna catalogo MDO
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'tools/**'
+      - '.github/workflows/catalog.yml'
+  workflow_run:
+    workflows: ['MDO App Store release']
+    types: [completed]
+    branches: [main]
   schedule:
     - cron: '17 * * * *'
 permissions:
@@ -10,9 +19,12 @@ concurrency:
   cancel-in-progress: false
 jobs:
   catalog:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
