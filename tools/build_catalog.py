@@ -100,12 +100,38 @@ def extract_icon(apk,badge):
             except Exception:continue
     return ''
 
+def torch_source_icon():
+    # TorchTest's legacy APK had no launcher icon. Render the exact new
+    # declared resource from its own repository, pinned by Git blob SHA.
+    import xml.etree.ElementTree as ET
+    sha='df01ff87f46a3eff4e998f9d907a926c9f1cb496'
+    obj=json.loads(subprocess.check_output(['gh','api','repos/mdo-video/TorchTest/git/blobs/'+sha],text=True))
+    data=base64.b64decode(obj['content'])
+    assert hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest()==sha
+    root=ET.fromstring(data);ns='{http://schemas.android.com/apk/res/android}'
+    assert root.tag=='vector'
+    w=float(root.attrib[ns+'viewportWidth']);h=float(root.attrib[ns+'viewportHeight'])
+    assert 0<w<=1000 and 0<h<=1000
+    svg=[f'<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 {w} {h}">']
+    for path in root:
+        assert path.tag=='path'
+        color=path.attrib[ns+'fillColor'];assert re.fullmatch(r'#[0-9A-Fa-f]{6}',color)
+        d=path.attrib[ns+'pathData'];assert re.fullmatch(r'[MmZzLlHhVvCcSsQqTtAa0-9., +\-]+',d)
+        svg.append(f'<path fill="{color}" d="{html.escape(d,quote=True)}"/>')
+    svg.append('</svg>')
+    return icon_png(cairosvg.svg2png(bytestring=''.join(svg).encode(),output_width=96,output_height=96))
+
 ROOT=pathlib.Path(__file__).resolve().parent
 OUT=pathlib.Path(sys.argv[1] if len(sys.argv)>1 else 'catalog.json')
 PREV=pathlib.Path(sys.argv[2]) if len(sys.argv)>2 else OUT
 specs=json.loads((ROOT/'apps.json').read_text())
 allowed_repos={spec['repo'] for spec in specs}
 old=[x for x in (json.loads(PREV.read_text()).get('apps',[]) if PREV.exists() else []) if x['repo'] in allowed_repos]
+# Retain the verified legacy APK if a debug rebuild changed its signing key.
+# Only its display icon changes, sourced from TorchTest's declared asset.
+for entry in old:
+    if entry['repo']=='TorchTest' and not valid_icon(entry.get('icon','')):
+        entry['icon']=torch_source_icon();entry['icon_method']='official-source'
 cache={(x['repo'],x['url'],x['sha256']):x for x in old}
 apps=[]
 AAPT=os.environ['AAPT']; SIGN=os.environ['APKSIGNER']
@@ -145,6 +171,8 @@ for spec in specs:
                     print(f'::warning::{label}: renderer nativo: {str(exc)[:200]}')
                     icon=extract_icon(file,badge)
                     method='apk-original'
+                if not valid_icon(icon) and repo=='TorchTest':
+                    icon=torch_source_icon();method='official-source'
                 if not valid_icon(icon) and prior and valid_icon(prior.get('icon','')):
                     icon=prior['icon'];method=prior.get('icon_method','apk-original')
                 assert valid_icon(icon),f'{name}: Android non ha restituito una icona valida'
