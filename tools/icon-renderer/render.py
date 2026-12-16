@@ -18,13 +18,15 @@ def valid_icon(value):
 def render_native(apk):
     adb('shell','am','force-stop',PKG)
     adb('shell','run-as',PKG,'mkdir','-p','files')
-    adb('shell','run-as',PKG,'rm','-f','files/result.txt','files/icon.png','files/input.apk')
-    # Stream to the helper's private directory, avoiding scoped-storage restrictions.
+    adb('shell','run-as',PKG,'rm','-f','files/result.txt','files/result.tmp','files/icon.png','files/input.apk')
+    # Shell v2 with no PTY transports raw stdin AND the remote exit status.
+    # A single quoted remote command prevents redirection by the outer shell.
+    command=f"run-as {PKG} sh -c 'cat > files/input.apk'"
     with open(apk,'rb') as src:
-        subprocess.run(['adb','exec-in','run-as',PKG,'sh','-c','"cat > files/input.apk"'],stdin=src,check=True,timeout=180)
-    # Check that the complete APK reached the private directory before rendering.
+        result=subprocess.run(['adb','shell','-T',command],stdin=src,capture_output=True,check=True,timeout=240)
     remote=adb('shell','run-as',PKG,'stat','-c','%s','files/input.apk').decode().strip()
-    if int(remote)!=apk.stat().st_size:raise RuntimeError('APK transfer incomplete')
+    if int(remote)!=apk.stat().st_size:raise RuntimeError(f'APK transfer incomplete: {remote} vs {apk.stat().st_size}')
+    print(f'APK transfer verified: {remote} bytes',flush=True)
     launch=adb('shell','am','start','-W','-n',PKG+'/.IconActivity').decode('utf-8','replace')
     if 'Error:' in launch:raise RuntimeError(launch)
     try:

@@ -26,7 +26,7 @@ public final class IconActivity extends Activity {
             info.sourceDir=apk.getAbsolutePath();
             info.publicSourceDir=apk.getAbsolutePath();
             // The APK is never installed or executed. Android loads its resource table.
-            Drawable icon=getPackageManager().getDrawable(info.packageName,info.icon,info);
+            Drawable icon=getPackageManager().getResourcesForApplication(info).getDrawable(info.icon,null);
             if(icon==null)throw new IllegalStateException("Launcher drawable unavailable");
             Bitmap bitmap=Bitmap.createBitmap(96,96,Bitmap.Config.ARGB_8888);
             icon.setBounds(0,0,96,96);

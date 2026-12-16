@@ -70,6 +70,18 @@ def extract_icon(apk,badge):
     with zipfile.ZipFile(apk) as z:
         names=z.namelist()
         base={pathlib.PurePosixPath(n).stem for n in declared}
+        # AAPT may omit an XML launcher from badging. Resolve the actual application
+        # android:icon resource ID through the compiled resource table instead.
+        if not base:
+            try:
+                manifest=subprocess.check_output([AAPT,'dump','xmltree',str(apk),'AndroidManifest.xml'],text=True,stderr=subprocess.DEVNULL)
+                app=re.search(r'E: application\b(.*?)(?=\n\s*E: |\Z)',manifest,re.S)
+                icon_id=re.search(r'A: android:icon(?:\(0x[0-9a-f]+\))?=@(0x[0-9a-f]+)',app.group(1) if app else '')
+                if icon_id:
+                    resources=subprocess.check_output([AAPT,'dump','resources',str(apk)],text=True,stderr=subprocess.DEVNULL)
+                    resource=re.search(r'(?:spec )?resource '+re.escape(icon_id[1])+r'\s+[^\s:]+:(?:drawable|mipmap)/([^\s:]+)',resources)
+                    if resource:base.add(resource[1])
+            except Exception:pass
         if not base:return ''
         matching=[n for n in names if n.startswith('res/') and pathlib.PurePosixPath(n).stem in base and not re.search(r'-v(?:2[6-9]|3\d)(?:/|-)',n)]
         raster=lambda n:n.lower().endswith(('.png','.webp','.jpg','.jpeg'))
