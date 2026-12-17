@@ -104,6 +104,7 @@ class MainActivity:ComponentActivity(){
         var query by remember{mutableStateOf("")};var selected by remember{mutableStateOf<Entry?>(null)};var filter by remember{mutableIntStateOf(0)}
         fun refresh(){if(refreshing)return;refreshing=true;warning="";scope.launch{val result=withContext(Dispatchers.IO){runCatching{Store.refresh(this@MainActivity)}};result.onSuccess{entries=it;Store.checkNow(this@MainActivity)}.onFailure{warning=if(entries.isEmpty())"Catalogo non disponibile. Serve la prima pubblicazione." else "Mostro l'ultima copia salvata."};refreshing=false;tick++}}
         var queued by remember{mutableStateOf(emptySet<String>())}
+        var recovering by remember{mutableStateOf(false)}
         LaunchedEffect(Unit){refresh();var checked=prefs.getLong("checked",0);while(true){
             queued=withContext(Dispatchers.IO){Store.queuedPackages(this@MainActivity)}
             val next=prefs.getLong("checked",0);if(next!=checked){checked=next;val latest=withContext(Dispatchers.IO){Store.cached(this@MainActivity)};if(latest.isNotEmpty())entries=latest}
@@ -118,6 +119,16 @@ class MainActivity:ComponentActivity(){
         val allReady=actionable.isNotEmpty()&&readyCount==actionable.size
         val queueActive=updates.any{states[it]?.phase in setOf(Store.Phase.QUEUED,Store.Phase.DOWNLOADING,Store.Phase.INSTALLING)}
         val awaiting=updates.filter{states[it]?.phase==Store.Phase.CONFIRM||states[it]?.phase==Store.Phase.RESUME&&Store.sessionPending(this@MainActivity,it.pkg)}
+        val blocked=remember(tick){Store.anySessionPending(this@MainActivity)}
+        val waiting=updates.any{states[it]?.detail?.contains("attesa Android",ignoreCase=true)==true}
+        fun restartQueue(){
+            if(recovering)return
+            recovering=true;warning=""
+            scope.launch{
+                val problem=withContext(Dispatchers.IO){Store.restartQueue(this@MainActivity,updates)}
+                warning=problem.orEmpty();recovering=false;tick++
+            }
+        }
         val dark=theme==2||(theme==0&&isSystemInDarkTheme())
         val colors=if(dark)darkColorScheme(primary=Color(0xFFA8ECDC),onPrimary=Color(0xFF123B36),primaryContainer=Color(0xFF17483F),onPrimaryContainer=Color(0xFFB9F5DD),secondaryContainer=Color(0xFF29413C),onSecondaryContainer=Color(0xFFD8EDE6),background=Color(0xFF101B19),surface=Color(0xFF101B19),surfaceContainer=Color(0xFF1E2C29),outlineVariant=Color(0xFF344C46)) else lightColorScheme(primary=Color(0xFF176B58),onPrimary=Color.White,primaryContainer=Color(0xFFD4F7E9),onPrimaryContainer=Color(0xFF153D34),secondaryContainer=Color(0xFFDDECE4),onSecondaryContainer=Color(0xFF234139),background=Color(0xFFF4F9F6),surface=Color(0xFFF4F9F6),surfaceContainer=Color(0xFFE7F0EB),outlineVariant=Color(0xFFC5D5CD))
         MaterialTheme(colorScheme=colors){
@@ -163,10 +174,18 @@ class MainActivity:ComponentActivity(){
                                     Text(if(auto)"Automatici attivi" else "Automatici disattivati",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
                                     val migration=updates.count{!Store.silentEligible(this@MainActivity,it)}
                                     if(migration>0)Text("$migration app potrebbero richiedere una conferma Android iniziale. Lo Store aggiorna in sequenza.",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
-                                    if(queueActive){LinearProgressIndicator(Modifier.fillMaxWidth());Text("Coda aggiornamenti attiva · una app alla volta",style=MaterialTheme.typography.bodySmall)}
-                                    if(actionable.isNotEmpty()&&!queueActive)Button(onClick={if(!packageManager.canRequestPackageInstalls())authorize(actionable) else{Store.requestBatch(this@MainActivity,actionable,allReady);tick++}},modifier=Modifier.fillMaxWidth()){Text(if(allReady)"Installa tutte" else "Aggiorna tutte")}
+                                    if(recovering){LinearProgressIndicator(Modifier.fillMaxWidth());Text("Ripristino coda · i file scaricati vengono conservati",style=MaterialTheme.typography.bodySmall)}
+                                    else if(queueActive){
+                                        if(updates.any{states[it]?.phase in setOf(Store.Phase.DOWNLOADING,Store.Phase.INSTALLING)})LinearProgressIndicator(Modifier.fillMaxWidth())
+                                        Text(if(waiting||blocked)"In attesa di Android · controlla la conferma o sblocca la coda" else "Aggiornamenti in sequenza",style=MaterialTheme.typography.bodySmall)
+                                    }
+                                    if(actionable.isNotEmpty()&&!queueActive&&!recovering&&!blocked)Button(onClick={if(!packageManager.canRequestPackageInstalls())authorize(actionable) else{Store.requestBatch(this@MainActivity,actionable);tick++}},modifier=Modifier.fillMaxWidth()){Text(if(allReady)"Installa tutte" else "Aggiorna tutte")}
                                     if(readyCount>0&&!queueActive)Text("$readyCount APK pronti · nessun nuovo download necessario per questi file",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
-                                    if(awaiting.isNotEmpty())OutlinedButton(onClick={Store.recoverSession(this@MainActivity,awaiting.first());tick++},modifier=Modifier.fillMaxWidth()){Text("Conferma Android richiesta")}
+                                    if(awaiting.isNotEmpty())Button(onClick={Store.recoverSession(this@MainActivity,awaiting.first());tick++},modifier=Modifier.fillMaxWidth(),enabled=!recovering){Text(if(states[awaiting.first()]?.phase==Store.Phase.CONFIRM)"Conferma installazione Android" else "Riprendi installazione Android")}
+                                    if((queueActive||blocked||waiting)&&!recovering){
+                                        OutlinedButton(onClick={restartQueue()},modifier=Modifier.fillMaxWidth()){Text("Sblocca coda e riprova")}
+                                        Text("Annulla le sessioni sospese, senza riscaricare gli APK verificati o rimuovere le app.",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                                    }
                                 }}}
                             }
                             val filtered=entries.filter{it.name.contains(query,true)||it.repo.contains(query,true)}

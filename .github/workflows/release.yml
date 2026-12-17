@@ -32,6 +32,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
+      - name: Queue logic checks
+        run: |
+          kotlinc app/src/main/java/it/mdovideo/store/QueuePolicy.kt tests/QueueChecks.kt -include-runtime -d "$RUNNER_TEMP/queue-checks.jar"
+          java -jar "$RUNNER_TEMP/queue-checks.jar"
       - name: Compila e firma
         id: build
         env:
