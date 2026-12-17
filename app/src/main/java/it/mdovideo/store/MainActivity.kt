@@ -57,9 +57,10 @@ class MainActivity:ComponentActivity(){
         super.onDestroy()
     }
     private fun openShizuku(){
-        val launch=packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
-        runCatching{startActivity(launch?:Intent(Intent.ACTION_VIEW,Uri.parse("https://shizuku.rikka.app/download/")))}
-            .onFailure{android.widget.Toast.makeText(this,"Apri Shizuku e avvia il servizio",android.widget.Toast.LENGTH_LONG).show()}
+        val launch=packageManager.getLaunchIntentForPackage(ShizukuBootstrap.PKG)
+        if(launch!=null)runCatching{startActivity(launch)}
+            .onFailure{android.widget.Toast.makeText(this,"Impossibile aprire Shizuku",android.widget.Toast.LENGTH_LONG).show()}
+        else android.widget.Toast.makeText(this,"Installa prima Shizuku dalle Opzioni",android.widget.Toast.LENGTH_SHORT).show()
     }
     private fun authorizeShizuku(){
         if(!SilentInstaller.running()){openShizuku();return}
@@ -79,7 +80,7 @@ class MainActivity:ComponentActivity(){
             val prefs=Store.prefs(this);val queued=prefs.getStringSet("after_permission",emptySet()).orEmpty().toSet()
             prefs.edit().remove("after_permission").apply()
             if(queued.isNotEmpty()){
-                val entries=Store.cached(this).filter{it.pkg in queued}
+                val entries=queued.mapNotNull{Store.manualEntry(this,it)}
                 if(entries.size>1&&entries.all{Store.update(this,it)})Store.requestBatch(this,entries) else entries.forEach{Store.request(this,it)}
             }
             Store.checkNow(this)
@@ -134,9 +135,19 @@ class MainActivity:ComponentActivity(){
         LaunchedEffect(Unit){refresh();var checked=prefs.getLong("checked",0);while(true){
             queued=withContext(Dispatchers.IO){Store.queuedPackages(this@MainActivity)}
             val next=prefs.getLong("checked",0);if(next!=checked){checked=next;val latest=withContext(Dispatchers.IO){Store.cached(this@MainActivity)};if(latest.isNotEmpty())entries=latest}
-            if(resumed&&visible)Store.foregroundConfirmation(this@MainActivity,entries)
+            if(resumed&&visible)Store.foregroundConfirmation(this@MainActivity,entries+ShizukuBootstrap.entry(this@MainActivity))
             tick++;delay(1000)
         }}
+        val shizukuEntry=remember{ShizukuBootstrap.entry(this@MainActivity)}
+        val shizukuInfo=remember(tick){Store.info(this@MainActivity,shizukuEntry.pkg)}
+        val shizukuState=remember(tick,queued){Store.uiState(this@MainActivity,shizukuEntry,shizukuInfo,queued)}
+        fun installShizuku(){
+            val entry=shizukuEntry
+            if(!packageManager.canRequestPackageInstalls())authorize(listOf(entry))
+            else if(Store.sessionPending(this@MainActivity,entry.pkg))Store.recoverSession(this@MainActivity,entry)
+            else Store.request(this@MainActivity,entry)
+            tick++
+        }
         val installed=remember(tick,entries){entries.associateWith{Store.info(this,it.pkg)}}
         val updates=entries.filter{e->installed[e]?.let{Store.code(it)<e.code}==true}
         val states=remember(tick,entries,queued){entries.associateWith{Store.uiState(this@MainActivity,it,installed[it],queued)}}
@@ -285,20 +296,55 @@ class MainActivity:ComponentActivity(){
                                         Text("Installazione silenziosa",style=MaterialTheme.typography.titleLarge)
                                         Text("Installa e aggiorna senza la finestra Android quando Shizuku è autorizzato.",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
                                     }
-                                    Switch(checked=silent,onCheckedChange={silent=it;prefs.edit().putBoolean(SilentInstaller.PREF,it).apply();if(it)authorizeShizuku();tick++})
+                                    Switch(checked=silent,onCheckedChange={silent=it;prefs.edit().putBoolean(SilentInstaller.PREF,it).apply();if(it&&shizukuRunning)authorizeShizuku();tick++})
                                 }
                                 Text(when {
                                     !silent->"Disattivata · installazione standard Android"
                                     shizukuAuthorized->"Shizuku collegato e autorizzato"
-                                    shizukuRunning->"Shizuku in esecuzione · autorizzazione necessaria"
-                                    else->"Shizuku non avviato · installazione standard disponibile"
+                                    shizukuRunning->"Shizuku avviato · autorizzazione necessaria"
+                                    shizukuInfo==null->"Shizuku non installato"
+                                    else->"Shizuku installato · servizio non avviato"
                                 },style=MaterialTheme.typography.bodyMedium,color=if(silent&&shizukuAuthorized)colors.primary else colors.onSurfaceVariant)
                                 if(silent&&!shizukuAuthorized){
-                                    OutlinedButton(onClick={authorizeShizuku();tick++},modifier=Modifier.fillMaxWidth()){
-                                        Text(if(shizukuRunning)"Autorizza Shizuku" else "Apri o scarica Shizuku")
+                                    if(shizukuInfo==null){
+                                        Text("Installa Shizuku ufficiale · 2,6 MB. La prima installazione richiede la conferma di Android.",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                                        if(shizukuState.detail.isNotBlank())Text(shizukuState.detail,style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                                        val active=shizukuState.phase in setOf(Store.Phase.DOWNLOADING,Store.Phase.INSTALLING,Store.Phase.QUEUED)
+                                        if(active){
+                                            val progress=shizukuState.detail.removePrefix("Download ").removeSuffix("%").toIntOrNull()
+                                            if(progress!=null)LinearProgressIndicator(progress={progress.coerceIn(0,100)/100f},modifier=Modifier.fillMaxWidth())
+                                            else LinearProgressIndicator(modifier=Modifier.fillMaxWidth())
+                                        }
+                                        Button(onClick={installShizuku()},enabled=!active&&shizukuState.phase!=Store.Phase.UNSUPPORTED,modifier=Modifier.fillMaxWidth()){
+                                            Text(when(shizukuState.phase){
+                                                Store.Phase.DOWNLOADING->"Download in corso"
+                                                Store.Phase.QUEUED->"In coda"
+                                                Store.Phase.INSTALLING->"Installazione in corso"
+                                                Store.Phase.CONFIRM->"Conferma installazione Android"
+                                                Store.Phase.RESUME->"Riprendi installazione"
+                                                Store.Phase.UNSUPPORTED->"Android non compatibile"
+                                                else->"Scarica e installa Shizuku"
+                                            })
+                                        }
+                                    }else if(!shizukuRunning){
+                                        Text("Configura Shizuku una sola volta",fontWeight=FontWeight.Medium)
+                                        if(Build.VERSION.SDK_INT>=30){
+                                            Text("1. Apri le opzioni sviluppatore e attiva Debug wireless. Se non le trovi, tocca più volte la versione MIUI/HyperOS nelle informazioni del dispositivo. Su Xiaomi può servire anche Debug USB (impostazioni di sicurezza).",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                                            OutlinedButton(onClick={
+                                                runCatching{startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))}
+                                                    .onFailure{runCatching{startActivity(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS))}}
+                                            },modifier=Modifier.fillMaxWidth()){Text("Apri opzioni sviluppatore")}
+                                            Text("2. In Shizuku, scegli l’avvio tramite debug wireless, esegui l’associazione con il codice e premi Avvia.",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                                        }else{
+                                            Text("2. Il tuo Android richiede un PC o root per avviare Shizuku.",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                                        }
+                                        Button(onClick={openShizuku()},modifier=Modifier.fillMaxWidth()){Text("Apri Shizuku")}
+                                        Text("3. Torna qui per autorizzare MDO App Store.",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                                    }else{
+                                        Button(onClick={authorizeShizuku();tick++},modifier=Modifier.fillMaxWidth()){Text("Autorizza MDO App Store")}
                                     }
-                                    Text("Avvia Shizuku seguendo la sua guida. Senza root occorre riavviarlo dopo ogni riavvio del dispositivo.",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
                                 }
+                                if(silent&&shizukuAuthorized)Text("Installazioni silenziose pronte. Dopo un riavvio, controlla che Shizuku sia ancora attivo.",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
                             }}}
                             item{FluidEngine.Panel(Modifier.fillMaxWidth(),20.dp){Column(Modifier.padding(16.dp)){Text("Aspetto",style=MaterialTheme.typography.titleLarge);Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){listOf("Sistema","Chiaro","Scuro").forEachIndexed{i,s->FilterChip(selected=theme==i,onClick={theme=i;prefs.edit().putInt("theme",i).apply()},label={Text(s)})}}}}}
                             item{FluidEngine.Panel(Modifier.fillMaxWidth(),20.dp){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){Text("MDO App Store",style=MaterialTheme.typography.titleLarge);Text("Versione "+Store.info(this@MainActivity,packageName)?.versionName);Text("Anche lo store viene aggiornato dal catalogo, con la stessa firma. Android può richiedere conferma.",style=MaterialTheme.typography.bodySmall);OutlinedButton(onClick={refresh()},modifier=Modifier.fillMaxWidth()){Text("Cerca aggiornamenti")}}}}
@@ -380,4 +426,5 @@ class MainActivity:ComponentActivity(){
         }
     }
 }
+
 

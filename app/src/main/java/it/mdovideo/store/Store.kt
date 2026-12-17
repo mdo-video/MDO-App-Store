@@ -87,12 +87,15 @@ internal object Store {
         val result=(0 until a.length()).map { Entry.read(a.getJSONObject(it)) }.filterNot{it.repo=="ClaudeChat"}
         require(result.map{it.pkg}.distinct().size==result.size)
         result.forEach{ e->
-            require(e.repo in repos && e.pkg.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+")))
+            require(e.pkg!=ShizukuBootstrap.PKG && e.repo in repos && e.pkg.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+")))
             require(e.code>0&&e.bytes in 1..500_000_000L&&e.min>=21&&e.sha.matches(Regex("[a-f0-9]{64}"))&&e.signer.matches(Regex("[a-f0-9]{64}")))
             require(e.url.startsWith("https://github.com/mdo-video/"+e.repo+"/releases/download/")&&e.url.endsWith(".apk"))
         };return result.sortedWith(compareBy<Entry>{it.repo!="MDO-App-Store"}.thenBy{it.name.lowercase()})
     }
     fun cached(c:Context)=runCatching{parse(catalogFile(c).readText())}.getOrDefault(emptyList())
+    fun manualEntry(c:Context,pkg:String):Entry? =
+        if(pkg==ShizukuBootstrap.PKG)ShizukuBootstrap.entry(c) else cached(c).firstOrNull{it.pkg==pkg}
+
     @Synchronized fun refresh(c:Context):List<Entry>{
         val conn=URL(catalogUrl).openConnection() as HttpURLConnection
         conn.connectTimeout=15000;conn.readTimeout=20000
@@ -418,7 +421,7 @@ internal object Store {
             if(current!=null)require(signers(current)==setOf(e.signer)){"Firma installata cambiata"}
             if(automatic&&current==null)return
             if(prepareOnly){status(c,e.pkg,"APK verificato · pronto per installazione");return}
-            if(parent<0 && SilentInstaller.available(c)){
+            if(parent<0 && e.pkg!=ShizukuBootstrap.PKG && SilentInstaller.available(c)){
                 status(c,e.pkg,"Installazione silenziosa tramite Shizuku…")
                 try {
                     if(SilentInstaller.install(c,tmp,e.bytes){stopped()||resetting.get()||
@@ -470,7 +473,7 @@ class ManualWorker(c:Context,p:WorkerParameters):Worker(c,p){override fun doWork
     val c=applicationContext
     val pkg=inputData.getString("pkg")?:return Result.failure()
     return try{
-        val entry=Store.cached(c).firstOrNull{it.pkg==pkg}?:Store.refresh(c).firstOrNull{it.pkg==pkg}?:error("App non disponibile nel catalogo")
+        val entry=Store.manualEntry(c,pkg)?:Store.refresh(c).firstOrNull{it.pkg==pkg}?:error("App non disponibile nel catalogo")
         if(Store.info(c,pkg)?.let{Store.code(it)>=entry.code}==true)return Result.success()
         if(Store.sessionPending(c,pkg))return Result.success()
         if(!Store.submit(c,entry,false){isStopped})return if(Store.waitingForAndroid(c,pkg,runAttemptCount))Result.retry() else Result.success()
@@ -587,4 +590,5 @@ class InstallResult:BroadcastReceiver(){
 }}
 
 class StoreReplaced:BroadcastReceiver(){override fun onReceive(c:Context,i:Intent){if(i.action==Intent.ACTION_MY_PACKAGE_REPLACED)Store.setSchedule(c)}}
+
 

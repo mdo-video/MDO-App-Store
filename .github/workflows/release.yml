@@ -36,6 +36,8 @@ jobs:
         run: |
           kotlinc app/src/main/java/it/mdovideo/store/QueuePolicy.kt tests/QueueChecks.kt -include-runtime -d "$RUNNER_TEMP/queue-checks.jar"
           java -jar "$RUNNER_TEMP/queue-checks.jar"
+      - name: Verifica APK ufficiale Shizuku
+        run: python3 tests/verify_shizuku.py
       - name: Compila e firma
         id: build
         env:
@@ -106,3 +108,4 @@ jobs:
           else
             gh release create "$TAG" MDO-App-Store.apk MDO-AI.apk --latest --target "$GITHUB_SHA" --title "MDO App Store 1.0.$GITHUB_RUN_NUMBER" --notes "Aggiornamento MDO App Store."
           fi
+
