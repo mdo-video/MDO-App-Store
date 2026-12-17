@@ -42,14 +42,37 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import rikka.shizuku.Shizuku
 
 class MainActivity:ComponentActivity(){
     companion object{@Volatile var visible=false}
     private var resumed=false
+    private val shizukuPermission=Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
+        if(requestCode==SilentInstaller.PERMISSION_REQUEST && grantResult==PackageManager.PERMISSION_GRANTED){
+            Store.checkNow(this)
+        }
+    }
+    override fun onDestroy(){
+        Shizuku.removeRequestPermissionResultListener(shizukuPermission)
+        super.onDestroy()
+    }
+    private fun openShizuku(){
+        val launch=packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
+        runCatching{startActivity(launch?:Intent(Intent.ACTION_VIEW,Uri.parse("https://shizuku.rikka.app/download/")))}
+            .onFailure{android.widget.Toast.makeText(this,"Apri Shizuku e avvia il servizio",android.widget.Toast.LENGTH_LONG).show()}
+    }
+    private fun authorizeShizuku(){
+        if(!SilentInstaller.running()){openShizuku();return}
+        if(SilentInstaller.authorized()){Store.checkNow(this);return}
+        runCatching {
+            if(Shizuku.shouldShowRequestPermissionRationale())openShizuku()
+            else Shizuku.requestPermission(SilentInstaller.PERMISSION_REQUEST)
+        }.onFailure{openShizuku()}
+    }
     override fun onPause(){resumed=false;super.onPause()}
     override fun onStart(){super.onStart();visible=true}
     override fun onStop(){visible=false;super.onStop()}
-    override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);enableEdgeToEdge();Store.notifyChannel(this);Store.setSchedule(this);setContent{StoreScreen()}}
+    override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);Shizuku.addRequestPermissionResultListener(shizukuPermission);enableEdgeToEdge();Store.notifyChannel(this);Store.setSchedule(this);setContent{StoreScreen()}}
     override fun onResume(){
         super.onResume();resumed=true
         if(packageManager.canRequestPackageInstalls()){
@@ -101,6 +124,9 @@ class MainActivity:ComponentActivity(){
         val scope=rememberCoroutineScope();val prefs=Store.prefs(this)
         var entries by remember{mutableStateOf(Store.cached(this))};var refreshing by remember{mutableStateOf(false)};var warning by remember{mutableStateOf("")}
         var tab by remember{mutableIntStateOf(0)};var theme by remember{mutableIntStateOf(prefs.getInt("theme",0))};var auto by remember{mutableStateOf(Store.auto(this))};var wifi by remember{mutableStateOf(Store.wifi(this))};var tick by remember{mutableIntStateOf(0)}
+        var silent by remember{mutableStateOf(SilentInstaller.enabled(this))}
+        val shizukuRunning=remember(tick){SilentInstaller.running()}
+        val shizukuAuthorized=remember(tick){SilentInstaller.authorized()}
         var query by remember{mutableStateOf("")};var selected by remember{mutableStateOf<Entry?>(null)};var filter by remember{mutableIntStateOf(0)}
         fun refresh(){if(refreshing)return;refreshing=true;warning="";scope.launch{val result=withContext(Dispatchers.IO){runCatching{Store.refresh(this@MainActivity)}};result.onSuccess{entries=it;Store.checkNow(this@MainActivity)}.onFailure{warning=if(entries.isEmpty())"Catalogo non disponibile. Serve la prima pubblicazione." else "Mostro l'ultima copia salvata."};refreshing=false;tick++}}
         var queued by remember{mutableStateOf(emptySet<String>())}
@@ -253,6 +279,27 @@ class MainActivity:ComponentActivity(){
                                 OutlinedButton(onClick={authorize()},modifier=Modifier.fillMaxWidth()){Text(if(packageManager.canRequestPackageInstalls())"Autorizzazione installazione attiva" else "Autorizza installazione app")}
                                 OutlinedButton(onClick={notificationPermission()},modifier=Modifier.fillMaxWidth()){Text("Abilita notifiche installazione")}
                             }}}
+                            item{FluidEngine.Panel(Modifier.fillMaxWidth(),20.dp){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+                                Row(verticalAlignment=Alignment.CenterVertically){
+                                    Column(Modifier.weight(1f)){
+                                        Text("Installazione silenziosa",style=MaterialTheme.typography.titleLarge)
+                                        Text("Installa e aggiorna senza la finestra Android quando Shizuku è autorizzato.",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                                    }
+                                    Switch(checked=silent,onCheckedChange={silent=it;prefs.edit().putBoolean(SilentInstaller.PREF,it).apply();if(it)authorizeShizuku();tick++})
+                                }
+                                Text(when {
+                                    !silent->"Disattivata · installazione standard Android"
+                                    shizukuAuthorized->"Shizuku collegato e autorizzato"
+                                    shizukuRunning->"Shizuku in esecuzione · autorizzazione necessaria"
+                                    else->"Shizuku non avviato · installazione standard disponibile"
+                                },style=MaterialTheme.typography.bodyMedium,color=if(silent&&shizukuAuthorized)colors.primary else colors.onSurfaceVariant)
+                                if(silent&&!shizukuAuthorized){
+                                    OutlinedButton(onClick={authorizeShizuku();tick++},modifier=Modifier.fillMaxWidth()){
+                                        Text(if(shizukuRunning)"Autorizza Shizuku" else "Apri o scarica Shizuku")
+                                    }
+                                    Text("Avvia Shizuku seguendo la sua guida. Senza root occorre riavviarlo dopo ogni riavvio del dispositivo.",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                                }
+                            }}}
                             item{FluidEngine.Panel(Modifier.fillMaxWidth(),20.dp){Column(Modifier.padding(16.dp)){Text("Aspetto",style=MaterialTheme.typography.titleLarge);Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){listOf("Sistema","Chiaro","Scuro").forEachIndexed{i,s->FilterChip(selected=theme==i,onClick={theme=i;prefs.edit().putInt("theme",i).apply()},label={Text(s)})}}}}}
                             item{FluidEngine.Panel(Modifier.fillMaxWidth(),20.dp){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){Text("MDO App Store",style=MaterialTheme.typography.titleLarge);Text("Versione "+Store.info(this@MainActivity,packageName)?.versionName);Text("Anche lo store viene aggiornato dal catalogo, con la stessa firma. Android può richiedere conferma.",style=MaterialTheme.typography.bodySmall);OutlinedButton(onClick={refresh()},modifier=Modifier.fillMaxWidth()){Text("Cerca aggiornamenti")}}}}
                         }
@@ -333,3 +380,4 @@ class MainActivity:ComponentActivity(){
         }
     }
 }
+

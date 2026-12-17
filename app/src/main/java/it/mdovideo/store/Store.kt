@@ -75,7 +75,7 @@ internal object Store {
             }
             return UiState(Phase.QUEUED,detail)
         }
-        if(hasPreparedApk(c,e))return UiState(Phase.RESUME,if(status.startsWith("Attesa Android"))"APK scaricato · riprendi installazione" else "APK già scaricato · pronto per installazione")
+        if(hasPreparedApk(c,e))return UiState(Phase.RESUME,when {status.startsWith("Installazione non riuscita")->status;status.startsWith("Attesa Android")->"APK scaricato · riprendi installazione";else->"APK già scaricato · pronto per installazione"})
         val problem=if(status.startsWith("Installazione non riuscita")||status.startsWith("Gruppo non installato")||status.startsWith("Richiede passaggio")||status.startsWith("Errore")||status.startsWith("Attesa Android"))status else ""
         return UiState(if(installed==null)Phase.AVAILABLE else Phase.UPDATE,problem)
     }
@@ -189,7 +189,8 @@ internal object Store {
         if(!auto(c)||resetting.get())return
         WorkManager.getInstance(c).enqueueUniqueWork("automatic-now",ExistingWorkPolicy.KEEP,OneTimeWorkRequestBuilder<AutoWorker>().setConstraints(autoConstraints(c)).build())
     }
-    fun silentEligible(c:Context,e:Entry):Boolean{
+    fun silentEligible(c:Context,e:Entry):Boolean = QueuePolicy.canInstallAutomatically(info(c,e.pkg)!=null,auto(c)&&enabled(c,e),SilentInstaller.available(c),nativeSilentEligible(c,e))
+    private fun nativeSilentEligible(c:Context,e:Entry):Boolean{
         if(Build.VERSION.SDK_INT<31)return false
         val minimumTarget=when{
             Build.VERSION.SDK_INT>=37->35
@@ -417,6 +418,33 @@ internal object Store {
             if(current!=null)require(signers(current)==setOf(e.signer)){"Firma installata cambiata"}
             if(automatic&&current==null)return
             if(prepareOnly){status(c,e.pkg,"APK verificato · pronto per installazione");return}
+            if(parent<0 && SilentInstaller.available(c)){
+                status(c,e.pkg,"Installazione silenziosa tramite Shizuku…")
+                try {
+                    if(SilentInstaller.install(c,tmp,e.bytes){stopped()||resetting.get()||
+                            !SilentInstaller.enabled(c)||(automatic&&(!auto(c)||!enabled(c,e)))}){
+                        val done=info(c,e.pkg)
+                        check(done!=null&&code(done)>=e.code&&signers(done)==setOf(e.signer)){"Installazione Shizuku da verificare"}
+                        clearDownloads(c,e.pkg,e.code)
+                        status(c,e.pkg,"Installata · aggiornata")
+                        prefs(c).edit().remove("declined:"+e.pkg).remove("retry:"+e.pkg).apply()
+                        return
+                    }
+                }catch(ex:Exception){
+                    // A lost Binder after submission is not proof of failure.
+                    val done=info(c,e.pkg)
+                    if(done!=null&&code(done)>=e.code&&signers(done)==setOf(e.signer)){
+                        clearDownloads(c,e.pkg,e.code);status(c,e.pkg,"Installata · aggiornata");return
+                    }
+                    throw IllegalStateException("Installazione Shizuku non confermata: "+(ex.message?:"errore")+
+                        ". Riprova o disattiva Shizuku nelle Opzioni.",ex)
+                }
+                // Connection unavailable before submission: keep normal Android flow.
+            }
+            if(stopped()||resetting.get()||(automatic&&(!auto(c)||!enabled(c,e))))return
+            if(automatic&&!nativeSilentEligible(c,e)){
+                status(c,e.pkg,"APK verificato · Shizuku non disponibile, pronto per installazione");return
+            }
             val pi=c.packageManager.packageInstaller
             val params=PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply{
                 setAppPackageName(e.pkg);setSize(e.bytes)
@@ -497,7 +525,7 @@ class AutoWorker(c:Context,p:WorkerParameters):Worker(c,p){override fun doWork()
             if(!Store.awaitSession(c){isStopped})return if(Store.waitingForAndroid(c,e.pkg,runAttemptCount))Result.retry() else Result.success()
             if(!Store.submit(c,e,true){isStopped})return if(Store.waitingForAndroid(c,e.pkg,runAttemptCount))Result.retry() else Result.success()
             if(!Store.awaitSession(c){isStopped})return if(QueuePolicy.retry(runAttemptCount))Result.retry() else Result.success()
-        }catch(ex:Exception){Store.status(c,e.pkg,ex.message?:"Errore aggiornamento");Store.prefs(c).edit().putLong("retry:"+e.pkg,System.currentTimeMillis()+30*60*1000).apply()}
+        }catch(ex:Exception){Store.status(c,e.pkg,"Installazione non riuscita: "+(ex.message?:"Errore aggiornamento"));Store.prefs(c).edit().putLong("retry:"+e.pkg,System.currentTimeMillis()+30*60*1000).apply()}
     };return Result.success()
 }}
 class InstallResult:BroadcastReceiver(){
@@ -559,3 +587,4 @@ class InstallResult:BroadcastReceiver(){
 }}
 
 class StoreReplaced:BroadcastReceiver(){override fun onReceive(c:Context,i:Intent){if(i.action==Intent.ACTION_MY_PACKAGE_REPLACED)Store.setSchedule(c)}}
+
