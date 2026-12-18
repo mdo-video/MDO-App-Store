@@ -34,4 +34,4 @@ fi
 # Check the uploaded copy, including the versions visible to clients.
 gh release download catalog-v1 --pattern catalog-v2.json --dir "$TMP/verified"
 cmp "$TMP/catalog-v2.json" "$TMP/verified/catalog-v2.json"
-jq -r '.apps[] | [.name,.version,.package] | @tsv' "$TMP/verified/catalog-v2.json"
+jq -r '.apps[] | [.name,.version,.package,.code,.sha256] | @tsv' "$TMP/verified/catalog-v2.json"
