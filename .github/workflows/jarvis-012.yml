@@ -1,0 +1,82 @@
+name: Jarvis 0.1.2 signing
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/jarvis-012.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: mdo-video/MDO-Tools
+          ref: a6d7c0c4ba3430211b995f83f97312403d900867
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - run: |
+          cd jarvis
+          javac -d /tmp/tests src/main/java/it/mdovideo/jarvis/Plan.java Test.java
+          java -cp /tmp/tests it.mdovideo.jarvis.Test
+          gradle assembleRelease
+          cp build/outputs/apk/release/*unsigned.apk ../app-release-unsigned.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jarvis-unsigned
+          path: app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
+  sign:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - uses: actions/download-artifact@v4
+        with:
+          name: jarvis-unsigned
+      - name: Sign on isolated runner and verify original certificate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RECOVERY_KEY: ${{ secrets.MDO_STORE_RECOVERY_PRIVATE }}
+          VERSION: '3'
+          TAG: jarvis-signed-a6d7c0c4ba3430211b995f83f97312403d900867
+        run: |
+          set -euo pipefail
+          umask 077
+          DIR=$(mktemp -d)
+          trap 'rm -rf "$DIR"' EXIT
+          test -n "$RECOVERY_KEY"
+          gh release download jarvis-v0.1.1 --repo mdo-video/MDO-Tools --pattern signing-recovery.p12 --pattern signing-password.enc --pattern Jarvis.apk --dir "$DIR"
+          printf '%s\n' "$RECOVERY_KEY" > "$DIR/recovery.pem"
+          export JARVIS_KEY_PASSWORD=$(openssl pkeyutl -decrypt -inkey "$DIR/recovery.pem" -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -in "$DIR/signing-password.enc")
+          echo "::add-mask::$JARVIS_KEY_PASSWORD"
+          rm -f "$DIR/recovery.pem"
+          unset RECOVERY_KEY
+          SIGN="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          # Exact app ID/version and the first published signer must match.
+          INFO=$("$AAPT" dump badging app-release-unsigned.apk | sed -n '1p')
+          [[ "$INFO" == "package: name='it.mdovideo.jarvis.store' versionCode='$VERSION' versionName='0.1.2-alpha'"* ]]
+          "$SIGN" sign --ks "$DIR/signing-recovery.p12" --ks-key-alias jarvis --ks-pass env:JARVIS_KEY_PASSWORD --key-pass env:JARVIS_KEY_PASSWORD --out Jarvis.apk app-release-unsigned.apk
+          OLD=$("$SIGN" verify --print-certs "$DIR/Jarvis.apk" | grep 'certificate SHA-256 digest')
+          NEW=$("$SIGN" verify --print-certs Jarvis.apk | grep 'certificate SHA-256 digest')
+          test -n "$OLD" && test "$OLD" = "$NEW"
+          rm -rf "$DIR"
+          unset JARVIS_KEY_PASSWORD
+          # Only the verified, signed APK is published. This is a prerelease, not a Store update.
+          gh release create "$TAG" Jarvis.apk --repo mdo-video/MDO-App-Store --prerelease --latest=false --target "$GITHUB_SHA" --title "Jarvis signature handoff $VERSION" --notes "Signed APK for the corresponding Jarvis release workflow."
