@@ -26,8 +26,8 @@ internal data class Entry(val name:String,val repo:String,val pkg:String,val ver
     }
 }
 internal object Store {
-    const val catalogUrl="https://github.com/mdo-video/MDO-App-Store/releases/download/catalog-v1/catalog.json"
-    private val repos=setOf("Rifornimento","PromptBox","Acqua","MDO-Skip","Share","Silent","MotionCues","Vicino","Doppia","KelvinMeter","Dimmer","Booth","TorchTest","DriveBridge","Torcia","BoothDedicheTV","BoothDediche-Android-8","MDO-App-Store")
+    const val catalogUrl="https://github.com/mdo-video/MDO-App-Store/releases/download/catalog-v1/catalog-v2.json"
+    private val repoName=Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
     fun prefs(c:Context)=c.getSharedPreferences("mdo-store",Context.MODE_PRIVATE)
     fun auto(c:Context)=prefs(c).getBoolean("auto",true)
     fun wifi(c:Context)=prefs(c).getBoolean("wifi",false)
@@ -79,15 +79,47 @@ internal object Store {
         val problem=if(status.startsWith("Installazione non riuscita")||status.startsWith("Gruppo non installato")||status.startsWith("Richiede passaggio")||status.startsWith("Errore")||status.startsWith("Attesa Android"))status else ""
         return UiState(if(installed==null)Phase.AVAILABLE else Phase.UPDATE,problem)
     }
-    fun notifyChannel(c:Context){c.getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("updates","Installazione e aggiornamenti",NotificationManager.IMPORTANCE_DEFAULT))}
+
+    fun notifyChannel(c:Context){
+        val nm=c.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel("updates","Installazione e aggiornamenti",NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel("new_apps","Nuove app disponibili",NotificationManager.IMPORTANCE_DEFAULT))
+    }
+    private fun announceNewApps(c:Context,previous:List<Entry>,entries:List<Entry>){
+        val p=prefs(c)
+        val current=entries.map{it.pkg}.toSet()
+        val known=p.getStringSet("known_catalog_apps",null)?.toSet()
+            ?: previous.map{it.pkg}.toSet().ifEmpty{current}
+        val pending=p.getStringSet("pending_new_apps",emptySet()).orEmpty().toMutableSet()
+        pending.addAll(current-known)
+        pending.retainAll(current)
+        notifyChannel(c)
+        val nm=c.getSystemService(NotificationManager::class.java)
+        for(e in entries.filter{it.pkg in pending}){
+            if(info(c,e.pkg)!=null || !compatible(e)){pending.remove(e.pkg);continue}
+            if(!notificationsAllowed(c) || !nm.areNotificationsEnabled() ||
+                nm.getNotificationChannel("new_apps").importance==NotificationManager.IMPORTANCE_NONE)continue
+            val intent=Intent(c,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            val open=PendingIntent.getActivity(c,e.pkg.hashCode(),intent,PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val notification=Notification.Builder(c,"new_apps")
+                .setSmallIcon(android.R.drawable.stat_notify_more)
+                .setContentTitle("Nuova app disponibile")
+                .setContentText(e.name)
+                .setStyle(Notification.BigTextStyle().bigText(e.name+" è disponibile su MDO App Store."))
+                .setContentIntent(open).setAutoCancel(true).build()
+            if(runCatching{nm.notify("new_app:"+e.pkg,1,notification)}.isSuccess)pending.remove(e.pkg)
+        }
+        p.edit().putStringSet("known_catalog_apps",known+current).putStringSet("pending_new_apps",pending).apply()
+    }
+
     private fun catalogFile(c:Context)=File(c.filesDir,"catalog.json")
     fun parse(raw:String):List<Entry>{
         val root=JSONObject(raw);require(root.getInt("schema")==1)
-        val a=root.getJSONArray("apps");require(a.length()<=60)
+        val a=root.getJSONArray("apps");require(a.length()<=200)
         val result=(0 until a.length()).map { Entry.read(a.getJSONObject(it)) }.filterNot{it.repo=="ClaudeChat"}
         require(result.map{it.pkg}.distinct().size==result.size)
         result.forEach{ e->
-            require(e.pkg!=ShizukuBootstrap.PKG && e.repo in repos && e.pkg.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+")))
+            require(e.pkg!=ShizukuBootstrap.PKG && e.repo.matches(repoName) && e.repo != "." && e.repo != ".." && e.pkg.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+")))
             require(e.code>0&&e.bytes in 1..500_000_000L&&e.min>=21&&e.sha.matches(Regex("[a-f0-9]{64}"))&&e.signer.matches(Regex("[a-f0-9]{64}")))
             require(e.url.startsWith("https://github.com/mdo-video/"+e.repo+"/releases/download/")&&e.url.endsWith(".apk"))
         };return result.sortedWith(compareBy<Entry>{it.repo!="MDO-App-Store"}.thenBy{it.name.lowercase()})
@@ -102,8 +134,10 @@ internal object Store {
         try{
             val raw=conn.inputStream.use{input->val out=java.io.ByteArrayOutputStream();val b=ByteArray(8192);while(true){val n=input.read(b);if(n<0)break;require(out.size()+n<=4_000_000);out.write(b,0,n)};out.toByteArray()}
             val entries=parse(raw.toString(Charsets.UTF_8));require(entries.isNotEmpty())
+            val previous=cached(c)
             val af=android.util.AtomicFile(catalogFile(c));val stream=af.startWrite()
             try{stream.write(raw);af.finishWrite(stream)}catch(e:Exception){af.failWrite(stream);throw e}
+            runCatching { announceNewApps(c,previous,entries) }
             prefs(c).edit().putLong("checked",System.currentTimeMillis()).apply();return entries
         }finally{conn.disconnect()}
     }
@@ -183,13 +217,12 @@ internal object Store {
     private fun autoConstraints(c:Context)=Constraints.Builder().setRequiredNetworkType(if(wifi(c))NetworkType.UNMETERED else NetworkType.CONNECTED).setRequiresBatteryNotLow(true).build()
     fun setSchedule(c:Context){
         val wm=WorkManager.getInstance(c)
-        if(!auto(c)){wm.cancelUniqueWork("automatic");wm.cancelUniqueWork("automatic-now");return}
         val constraints=autoConstraints(c)
         wm.enqueueUniquePeriodicWork("automatic",ExistingPeriodicWorkPolicy.UPDATE,PeriodicWorkRequestBuilder<AutoWorker>(15,TimeUnit.MINUTES).setConstraints(constraints).build())
         checkNow(c)
     }
     fun checkNow(c:Context){
-        if(!auto(c)||resetting.get())return
+        if(resetting.get())return
         WorkManager.getInstance(c).enqueueUniqueWork("automatic-now",ExistingWorkPolicy.KEEP,OneTimeWorkRequestBuilder<AutoWorker>().setConstraints(autoConstraints(c)).build())
     }
     fun silentEligible(c:Context,e:Entry):Boolean = QueuePolicy.canInstallAutomatically(info(c,e.pkg)!=null,auto(c)&&enabled(c,e),SilentInstaller.available(c),nativeSilentEligible(c,e))
@@ -367,7 +400,7 @@ internal object Store {
         }catch(e:Exception){result="Ripristino non riuscito: "+(e.message?:"riprova")}
         finally{resetting.set(false)}
         if(result==null)requestBatch(c,entries)
-        if(auto(c))setSchedule(c)
+        setSchedule(c)
         return result
     }
     @Synchronized fun submit(c:Context,e:Entry,automatic:Boolean,prepareOnly:Boolean=false,stopped:()->Boolean):Boolean {
@@ -512,9 +545,10 @@ class BatchWorker(c:Context,p:WorkerParameters):Worker(c,p){override fun doWork(
     return Result.success()
 }}
 class AutoWorker(c:Context,p:WorkerParameters):Worker(c,p){override fun doWork():Result{
-    val c=applicationContext;if(!Store.auto(c))return Result.success()
-    if(Store.queuedPackages(c).isNotEmpty())return if(QueuePolicy.retry(runAttemptCount))Result.retry() else Result.success()
+    val c=applicationContext
     val entries=try{Store.refresh(c)}catch(e:Exception){return Result.retry()}
+    if(!Store.auto(c))return Result.success()
+    if(Store.queuedPackages(c).isNotEmpty())return if(QueuePolicy.retry(runAttemptCount))Result.retry() else Result.success()
     if(!c.packageManager.canRequestPackageInstalls())return Result.success()
     for(e in entries.filter{Store.update(c,it)&&Store.enabled(c,it)&&Store.compatible(it)}.sortedBy{it.pkg==c.packageName}){
         if(isStopped||!Store.auto(c))break
@@ -590,5 +624,6 @@ class InstallResult:BroadcastReceiver(){
 }}
 
 class StoreReplaced:BroadcastReceiver(){override fun onReceive(c:Context,i:Intent){if(i.action==Intent.ACTION_MY_PACKAGE_REPLACED)Store.setSchedule(c)}}
+
 
 

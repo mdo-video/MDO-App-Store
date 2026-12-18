@@ -120,5 +120,12 @@
     "repo": "BoothDediche-Android-8",
     "name": "Booth Dediche Android 8",
     "pattern": "(?i).+\\.apk"
+  },
+  {
+    "repo": "Trading",
+    "name": "Trading",
+    "assets": {
+      "Trading.apk": "Trading"
+    }
   }
 ]

@@ -73,7 +73,13 @@ class MainActivity:ComponentActivity(){
     override fun onPause(){resumed=false;super.onPause()}
     override fun onStart(){super.onStart();visible=true}
     override fun onStop(){visible=false;super.onStop()}
-    override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);Shizuku.addRequestPermissionResultListener(shizukuPermission);enableEdgeToEdge();Store.notifyChannel(this);Store.setSchedule(this);setContent{StoreScreen()}}
+    override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);Shizuku.addRequestPermissionResultListener(shizukuPermission);enableEdgeToEdge();Store.notifyChannel(this);Store.setSchedule(this);setContent{StoreScreen()}
+        val preferences=Store.prefs(this)
+        if(!preferences.getBoolean("new_apps_permission_asked",false)){
+            preferences.edit().putBoolean("new_apps_permission_asked",true).apply()
+            notificationPermission()
+        }
+    }
     override fun onResume(){
         super.onResume();resumed=true
         if(packageManager.canRequestPackageInstalls()){
@@ -288,7 +294,7 @@ class MainActivity:ComponentActivity(){
                                 Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Aggiornamenti automatici");Text("App già installate, anche in background",style=MaterialTheme.typography.bodySmall)};Switch(checked=auto,onCheckedChange={auto=it;prefs.edit().putBoolean("auto",it).apply();if(it)notificationPermission();Store.setSchedule(this@MainActivity)})}
                                 Row(verticalAlignment=Alignment.CenterVertically){Text("Solo Wi-Fi / rete non a consumo",Modifier.weight(1f));Switch(checked=wifi,onCheckedChange={wifi=it;prefs.edit().putBoolean("wifi",it).apply();Store.setSchedule(this@MainActivity)})}
                                 OutlinedButton(onClick={authorize()},modifier=Modifier.fillMaxWidth()){Text(if(packageManager.canRequestPackageInstalls())"Autorizzazione installazione attiva" else "Autorizza installazione app")}
-                                OutlinedButton(onClick={notificationPermission()},modifier=Modifier.fillMaxWidth()){Text("Abilita notifiche installazione")}
+                                OutlinedButton(onClick={notificationPermission()},modifier=Modifier.fillMaxWidth()){Text("Abilita notifiche app e aggiornamenti")}
                             }}}
                             item{FluidEngine.Panel(Modifier.fillMaxWidth(),20.dp){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
                                 Row(verticalAlignment=Alignment.CenterVertically){
@@ -426,5 +432,6 @@ class MainActivity:ComponentActivity(){
         }
     }
 }
+
 
 
