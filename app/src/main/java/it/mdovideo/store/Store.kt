@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.PowerManager
 import androidx.work.*
 import org.json.JSONObject
+import org.json.JSONArray
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -128,18 +129,27 @@ internal object Store {
     fun manualEntry(c:Context,pkg:String):Entry? =
         if(pkg==ShizukuBootstrap.PKG)ShizukuBootstrap.entry(c) else cached(c).firstOrNull{it.pkg==pkg}
 
-    @Synchronized fun refresh(c:Context):List<Entry>{
-        val conn=URL(catalogUrl).openConnection() as HttpURLConnection
-        conn.connectTimeout=15000;conn.readTimeout=20000
-        try{
-            val raw=conn.inputStream.use{input->val out=java.io.ByteArrayOutputStream();val b=ByteArray(8192);while(true){val n=input.read(b);if(n<0)break;require(out.size()+n<=4_000_000);out.write(b,0,n)};out.toByteArray()}
-            val entries=parse(raw.toString(Charsets.UTF_8));require(entries.isNotEmpty())
-            val previous=cached(c)
-            val af=android.util.AtomicFile(catalogFile(c));val stream=af.startWrite()
-            try{stream.write(raw);af.finishWrite(stream)}catch(e:Exception){af.failWrite(stream);throw e}
-            runCatching { announceNewApps(c,previous,entries) }
-            prefs(c).edit().putLong("checked",System.currentTimeMillis()).apply();return entries
-        }finally{conn.disconnect()}
+    @Synchronized fun refresh(c:Context,forceLive:Boolean=false):List<Entry>{
+        val previous=cached(c)
+        val central=runCatching{
+            val conn=URL(catalogUrl).openConnection() as HttpURLConnection
+            conn.connectTimeout=15000;conn.readTimeout=20000;conn.useCaches=false
+            conn.setRequestProperty("Cache-Control","no-cache")
+            try{
+                val raw=conn.inputStream.use{input->val out=java.io.ByteArrayOutputStream();val b=ByteArray(8192);while(true){val n=input.read(b);if(n<0)break;require(out.size()+n<=4_000_000);out.write(b,0,n)};out.toByteArray()}
+                parse(raw.toString(Charsets.UTF_8)).also{require(it.isNotEmpty())}
+            }finally{conn.disconnect()}
+        }.getOrElse{if(previous.isEmpty())throw it else previous}
+        val entries=LiveReleases.merge(central,previous,forceLive)
+        val array=JSONArray()
+        entries.forEach{e->array.put(JSONObject().put("name",e.name).put("repo",e.repo).put("package",e.pkg).put("version",e.version)
+            .put("code",e.code).put("target",e.target).put("min",e.min).put("bytes",e.bytes).put("sha256",e.sha)
+            .put("signer",e.signer).put("url",e.url).put("notes",e.notes).put("icon",e.icon))}
+        val raw=JSONObject().put("schema",1).put("apps",array).toString().toByteArray(Charsets.UTF_8)
+        val af=android.util.AtomicFile(catalogFile(c));val stream=af.startWrite()
+        try{stream.write(raw);af.finishWrite(stream)}catch(e:Exception){af.failWrite(stream);throw e}
+        runCatching { announceNewApps(c,previous,entries) }
+        prefs(c).edit().putLong("checked",System.currentTimeMillis()).apply();return entries
     }
     fun info(c:Context,pkg:String):PackageInfo?=try{c.packageManager.getPackageInfo(pkg, if(Build.VERSION.SDK_INT>=28)PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES)}catch(e:PackageManager.NameNotFoundException){null}
     fun code(p:PackageInfo)=if(Build.VERSION.SDK_INT>=28)p.longVersionCode else p.versionCode.toLong()
@@ -218,8 +228,14 @@ internal object Store {
     fun setSchedule(c:Context){
         val wm=WorkManager.getInstance(c)
         val constraints=autoConstraints(c)
+        wm.enqueueUniquePeriodicWork("catalog-refresh",ExistingPeriodicWorkPolicy.UPDATE,PeriodicWorkRequestBuilder<CatalogWorker>(15,TimeUnit.MINUTES).setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build())
         wm.enqueueUniquePeriodicWork("automatic",ExistingPeriodicWorkPolicy.UPDATE,PeriodicWorkRequestBuilder<AutoWorker>(15,TimeUnit.MINUTES).setConstraints(constraints).build())
+        checkCatalogNow(c)
         checkNow(c)
+    }
+    fun checkCatalogNow(c:Context){
+        if(resetting.get())return
+        WorkManager.getInstance(c).enqueueUniqueWork("catalog-now",ExistingWorkPolicy.KEEP,OneTimeWorkRequestBuilder<CatalogWorker>().setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build())
     }
     fun checkNow(c:Context){
         if(resetting.get())return
@@ -544,6 +560,7 @@ class BatchWorker(c:Context,p:WorkerParameters):Worker(c,p){override fun doWork(
     }
     return Result.success()
 }}
+class CatalogWorker(c:Context,p:WorkerParameters):Worker(c,p){override fun doWork():Result = try{Store.refresh(applicationContext);Result.success()}catch(e:Exception){Result.retry()}}
 class AutoWorker(c:Context,p:WorkerParameters):Worker(c,p){override fun doWork():Result{
     val c=applicationContext
     val entries=try{Store.refresh(c)}catch(e:Exception){return Result.retry()}

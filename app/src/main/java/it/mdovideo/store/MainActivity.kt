@@ -82,6 +82,7 @@ class MainActivity:ComponentActivity(){
     }
     override fun onResume(){
         super.onResume();resumed=true
+        Store.checkCatalogNow(this)
         if(packageManager.canRequestPackageInstalls()){
             val prefs=Store.prefs(this);val queued=prefs.getStringSet("after_permission",emptySet()).orEmpty().toSet()
             prefs.edit().remove("after_permission").apply()
@@ -135,7 +136,7 @@ class MainActivity:ComponentActivity(){
         val shizukuRunning=remember(tick){SilentInstaller.running()}
         val shizukuAuthorized=remember(tick){SilentInstaller.authorized()}
         var query by remember{mutableStateOf("")};var selected by remember{mutableStateOf<Entry?>(null)};var filter by remember{mutableIntStateOf(0)}
-        fun refresh(){if(refreshing)return;refreshing=true;warning="";scope.launch{val result=withContext(Dispatchers.IO){runCatching{Store.refresh(this@MainActivity)}};result.onSuccess{entries=it;Store.checkNow(this@MainActivity)}.onFailure{warning=if(entries.isEmpty())"Catalogo non disponibile. Serve la prima pubblicazione." else "Mostro l'ultima copia salvata."};refreshing=false;tick++}}
+        fun refresh(forceLive:Boolean=true){if(refreshing)return;refreshing=true;warning="";scope.launch{val result=withContext(Dispatchers.IO){runCatching{Store.refresh(this@MainActivity,forceLive)}};result.onSuccess{entries=it;Store.checkNow(this@MainActivity)}.onFailure{warning=if(entries.isEmpty())"Catalogo non disponibile. Serve la prima pubblicazione." else "Mostro l'ultima copia salvata."};refreshing=false;tick++}}
         var queued by remember{mutableStateOf(emptySet<String>())}
         var recovering by remember{mutableStateOf(false)}
         LaunchedEffect(Unit){refresh();var checked=prefs.getLong("checked",0);while(true){
@@ -144,6 +145,7 @@ class MainActivity:ComponentActivity(){
             if(resumed&&visible)Store.foregroundConfirmation(this@MainActivity,entries+ShizukuBootstrap.entry(this@MainActivity))
             tick++;delay(1000)
         }}
+        LaunchedEffect(Unit){while(true){delay(120000);if(resumed&&visible)refresh(false)}}
         val shizukuEntry=remember{ShizukuBootstrap.entry(this@MainActivity)}
         val shizukuInfo=remember(tick){Store.info(this@MainActivity,shizukuEntry.pkg)}
         val shizukuState=remember(tick,queued){Store.uiState(this@MainActivity,shizukuEntry,shizukuInfo,queued)}

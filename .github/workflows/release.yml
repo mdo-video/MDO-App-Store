@@ -36,6 +36,10 @@ jobs:
         run: |
           kotlinc app/src/main/java/it/mdovideo/store/QueuePolicy.kt tests/QueueChecks.kt -include-runtime -d "$RUNNER_TEMP/queue-checks.jar"
           java -jar "$RUNNER_TEMP/queue-checks.jar"
+      - name: Live release logic checks
+        run: |
+          kotlinc app/src/main/java/it/mdovideo/store/LiveReleasePolicy.kt tests/LiveReleaseChecks.kt -include-runtime -d "$RUNNER_TEMP/live-release-checks.jar"
+          java -jar "$RUNNER_TEMP/live-release-checks.jar"
       - name: Verifica APK ufficiale Shizuku
         run: python3 tests/verify_shizuku.py
       - name: Compila e firma

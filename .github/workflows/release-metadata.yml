@@ -1,0 +1,65 @@
+name: MDO release metadata
+on:
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    concurrency:
+      group: mdo-release-metadata
+      cancel-in-progress: false
+    steps:
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools build-tools;36.0.0'
+      - name: Publish verified APK metadata to the latest stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, re, subprocess, tempfile
+          repository=os.environ["GITHUB_REPOSITORY"]
+          owner,repo=repository.split("/",1)
+          assert owner.lower()=="mdo-video"
+          api=subprocess.run(["gh","api",f"repos/{repository}/releases/latest"],capture_output=True,text=True)
+          if api.returncode:
+              if "404" in api.stderr:
+                  print("No stable release yet");raise SystemExit(0)
+              raise RuntimeError(api.stderr)
+          release=json.loads(api.stdout)
+          assert not release["draft"] and not release["prerelease"]
+          tag=release["tag_name"]
+          apk_assets=[a for a in release["assets"] if re.fullmatch(r"[A-Za-z0-9._+\-]+\.apk",a["name"],re.I)]
+          if not apk_assets:
+              print("No APK in latest stable release");raise SystemExit(0)
+          tools=pathlib.Path(os.environ["ANDROID_HOME"])/"build-tools"/"36.0.0"
+          apps=[]
+          with tempfile.TemporaryDirectory() as td:
+              root=pathlib.Path(td)
+              for asset in apk_assets:
+                  name=asset["name"];size=asset["size"];url=asset["browser_download_url"]
+                  if not (0<size<=500_000_000 and url.startswith(f"https://github.com/{repository}/releases/download/")):continue
+                  subprocess.run(["gh","release","download",tag,"--repo",repository,"--pattern",name,"--dir",td],check=True)
+                  apk=root/name
+                  assert apk.stat().st_size==size
+                  with apk.open("rb") as f:sha=hashlib.file_digest(f,"sha256").hexdigest()
+                  if asset.get("digest"):assert asset["digest"]=="sha256:"+sha
+                  badge=subprocess.check_output([str(tools/"aapt"),"dump","badging",str(apk)],text=True)
+                  cert=subprocess.check_output([str(tools/"apksigner"),"verify","--print-certs",str(apk)],text=True)
+                  m=re.search(r"package: name='([^']+)' versionCode='(\d+)' versionName='([^']*)'",badge)
+                  minimum=re.search(r"^sdkVersion:'(\d+)'",badge,re.M)
+                  target=re.search(r"^targetSdkVersion:'(\d+)'",badge,re.M)
+                  signers=re.findall(r"Signer #\d+ certificate SHA-256 digest: ([0-9a-fA-F]{64})",cert)
+                  assert m and minimum and target and len(signers)==1, f"Unverifiable APK: {name}"
+                  pkg,code,version=m.groups()
+                  apps.append(dict(package=pkg,code=int(code),version=version,min=int(minimum.group(1)),target=int(target.group(1)),
+                      bytes=size,sha256=sha,signer=signers[0].lower(),url=url,notes=(release.get("body") or "")[:3000]))
+                  apk.unlink()
+                  print(f"{pkg}: {version} ({code}) verified")
+              assert apps
+              manifest=root/"mdo-update.json"
+              manifest.write_text(json.dumps(dict(schema=1,repo=repo,apps=apps),ensure_ascii=False),encoding="utf-8")
+              subprocess.run(["gh","release","upload",tag,str(manifest),"--repo",repository,"--clobber"],check=True)
+          PY
