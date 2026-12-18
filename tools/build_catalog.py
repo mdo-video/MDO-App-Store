@@ -138,7 +138,11 @@ AAPT=os.environ['AAPT']; SIGN=os.environ['APKSIGNER']
 for spec in specs:
     repo=spec['repo']; fresh=[]
     try:
-        release=json.loads(subprocess.check_output(['gh','api',f'repos/mdo-video/{repo}/releases/latest'],text=True,stderr=subprocess.DEVNULL))
+        if spec.get('tagPrefix'):
+            releases=json.loads(subprocess.check_output(['gh','api',f'repos/mdo-video/{repo}/releases?per_page=100'],text=True))
+            release=max((r for r in releases if not r['draft'] and not r['prerelease'] and r['tag_name'].startswith(spec['tagPrefix']) and any(a['name'] in spec['assets'] for a in r['assets'])),key=lambda r:r['published_at'])
+        else:
+            release=json.loads(subprocess.check_output(['gh','api',f'repos/mdo-video/{repo}/releases/latest'],text=True,stderr=subprocess.DEVNULL))
         assert not release['draft'] and not release['prerelease']
         for asset in release['assets']:
             name=asset['name']; label=spec.get('assets',{}).get(name)
@@ -160,6 +164,8 @@ for spec in specs:
                 cert=subprocess.check_output([SIGN,'verify','--print-certs',str(file)],text=True)
                 signers=re.findall(r'Signer #\d+ certificate SHA-256 digest: ([0-9a-fA-F]{64})',cert);assert len(signers)==1
                 pkg,code,version=m.groups();code=int(code)
+                if spec.get('package'):
+                    assert pkg==spec['package'] and signers[0].lower()==spec['signer']
                 prior=next((x for x in old if x['repo']==repo and x['package']==pkg),None)
                 if prior and (code<prior['code'] or signers[0].lower()!=prior['signer'] or (code==prior['code'] and sha!=prior['sha256'])):
                     print(f'::warning::{repo}: downgrade, firma modificata o build diversa con stesso versionCode; conservato catalogo precedente');fresh.append(prior);continue

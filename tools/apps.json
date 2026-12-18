@@ -127,5 +127,15 @@
     "assets": {
       "Trading.apk": "Trading"
     }
+  },
+  {
+    "repo": "MDO-Tools",
+    "name": "Jarvis",
+    "tagPrefix": "jarvis-v",
+    "assets": {
+      "Jarvis.apk": "Jarvis"
+    },
+    "package": "it.mdovideo.jarvis.store",
+    "signer": "32bab2318caf5dfec3c92ce5d8ce23b7321c88fd78fd69f0eca844d738866d7b"
   }
 ]

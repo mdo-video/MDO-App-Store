@@ -30,3 +30,8 @@ if gh release view catalog-v1 >/dev/null 2>&1; then
 else
   gh release create catalog-v1 "$TMP/catalog.json" "$TMP/catalog-v2.json" --prerelease --latest=false --title 'Catalogo MDO' --notes 'Catalogo generato dalle release APK verificate.'
 fi
+
+# Check the uploaded copy, including the versions visible to clients.
+gh release download catalog-v1 --pattern catalog-v2.json --dir "$TMP/verified"
+cmp "$TMP/catalog-v2.json" "$TMP/verified/catalog-v2.json"
+jq -r '.apps[] | [.name,.version,.package] | @tsv' "$TMP/verified/catalog-v2.json"
