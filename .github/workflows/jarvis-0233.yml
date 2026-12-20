@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: mdo-video/MDO-Tools
-          ref: 7c8fa3ff1ebd0b70ee9055ba4b5031e9268f71ad
+          ref: d44f27bc5cc75d1e937e3f8a6befd3e2b283dd01
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
@@ -54,7 +54,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RECOVERY_KEY: ${{ secrets.MDO_STORE_RECOVERY_PRIVATE }}
           VERSION: '37'
-          TAG: jarvis-signed-7c8fa3ff1ebd0b70ee9055ba4b5031e9268f71ad
+          TAG: jarvis-signed-d44f27bc5cc75d1e937e3f8a6befd3e2b283dd01
         run: |
           set -euo pipefail
           umask 077
