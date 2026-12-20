@@ -500,6 +500,19 @@ internal object Store {
             val pi=c.packageManager.packageInstaller
             val params=PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply{
                 setAppPackageName(e.pkg);setSize(e.bytes)
+                // Use the verified archive's resources, even when an older version is installed.
+                runCatching {
+                    val app=android.content.pm.ApplicationInfo(requireNotNull(apk.applicationInfo))
+                    app.sourceDir=tmp.absolutePath
+                    app.publicSourceDir=tmp.absolutePath
+                    val res=c.packageManager.getResourcesForApplication(app)
+                    val icon=res.getDrawable(app.icon,null)
+                    val size=c.getSystemService(android.app.ActivityManager::class.java).launcherLargeIconSize.coerceIn(48,512)
+                    val bitmap=android.graphics.Bitmap.createBitmap(size,size,android.graphics.Bitmap.Config.ARGB_8888)
+                    icon.setBounds(0,0,size,size)
+                    icon.draw(android.graphics.Canvas(bitmap))
+                    setAppIcon(bitmap)
+                }.onFailure { android.util.Log.w("MDOStore","Icona APK non disponibile, uso quella di sistema",it) }
                 if(Build.VERSION.SDK_INT>=31)setRequireUserAction(if(current!=null)PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED else PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
                 if(Build.VERSION.SDK_INT>=33)setPackageSource(PackageInstaller.PACKAGE_SOURCE_STORE)
             }
