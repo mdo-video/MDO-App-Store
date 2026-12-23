@@ -32,6 +32,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
+      - name: Check Italian app guides against the catalog
+        run: |
+          kotlinc app/src/main/java/it/mdovideo/store/AppGuides.kt tests/GuideChecks.kt -include-runtime -d "$RUNNER_TEMP/guides.jar"
+          python3 - "$RUNNER_TEMP/guides.jar" <<'PY'
+          import json,subprocess,sys
+          names={name for spec in json.load(open('tools/apps.json')) for name in (spec.get('assets') or {'default':spec['name']}).values()}
+          subprocess.run(['java','-jar',sys.argv[1],*sorted(names)],check=True)
+          PY
       - name: Queue logic checks
         run: |
           kotlinc app/src/main/java/it/mdovideo/store/QueuePolicy.kt tests/QueueChecks.kt -include-runtime -d "$RUNNER_TEMP/queue-checks.jar"
@@ -110,6 +118,6 @@ jobs:
             gh release create "$TAG" MDO-App-Store.apk MDO-AI.apk "$RUNNER_TEMP/recovery/signing-recovery.p12" "$RUNNER_TEMP/recovery/signing-password.enc" --draft --target "$GITHUB_SHA" --title "MDO App Store 1.0.$GITHUB_RUN_NUMBER" --notes "Prima release firmata. Catalogo MDO e aggiornamenti centralizzati. I due file recovery sono backup cifrati: non installarli."
             gh release edit "$TAG" --draft=false --latest
           else
-            gh release create "$TAG" MDO-App-Store.apk MDO-AI.apk --latest --target "$GITHUB_SHA" --title "MDO App Store 1.0.$GITHUB_RUN_NUMBER" --notes "Aggiornamento MDO App Store."
+            gh release create "$TAG" MDO-App-Store.apk MDO-AI.apk --latest --target "$GITHUB_SHA" --title "MDO App Store 1.0.$GITHUB_RUN_NUMBER" --notes "Schede app con sintesi e guida rapida in tre passaggi. Cerca anche per funzionalità, per esempio microfono, codice QR o carburante."
           fi
 

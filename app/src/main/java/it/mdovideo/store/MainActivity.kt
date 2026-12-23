@@ -34,6 +34,10 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.graphics.drawable.toBitmap
@@ -176,6 +180,13 @@ class MainActivity:ComponentActivity(){
         }
         val dark=theme==2||(theme==0&&isSystemInDarkTheme())
         val colors=if(dark)darkColorScheme(primary=Color(0xFFA8ECDC),onPrimary=Color(0xFF123B36),primaryContainer=Color(0xFF17483F),onPrimaryContainer=Color(0xFFB9F5DD),secondaryContainer=Color(0xFF29413C),onSecondaryContainer=Color(0xFFD8EDE6),background=Color(0xFF101B19),surface=Color(0xFF101B19),surfaceContainer=Color(0xFF1E2C29),outlineVariant=Color(0xFF344C46)) else lightColorScheme(primary=Color(0xFF176B58),onPrimary=Color.White,primaryContainer=Color(0xFFD4F7E9),onPrimaryContainer=Color(0xFF153D34),secondaryContainer=Color(0xFFDDECE4),onSecondaryContainer=Color(0xFF234139),background=Color(0xFFF4F9F6),surface=Color(0xFFF4F9F6),surfaceContainer=Color(0xFFE7F0EB),outlineVariant=Color(0xFFC5D5CD))
+        val filtered=remember(entries,query){
+            val words=query.trim().split(' ').filter{it.isNotBlank()}
+            entries.filter{entry->
+                val guide=AppGuides.find(entry.name)
+                words.all{word->entry.name.contains(word,true)||entry.repo.contains(word,true)||guide?.matches(word)==true}
+            }
+        }
         MaterialTheme(colorScheme=colors){
             Scaffold(containerColor=colors.background,bottomBar={
                 Box(Modifier.navigationBarsPadding().padding(horizontal=14.dp,vertical=8.dp)){
@@ -209,7 +220,7 @@ class MainActivity:ComponentActivity(){
                                         else Icon(Icons.Default.CheckCircle,"Aggiornata",tint=colors.primary,modifier=Modifier.size(28.dp))
                                     }
                                 }}
-                                item{OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),placeholder={Text("Cerca un’app")},leadingIcon={Icon(Icons.Default.Search,null)},singleLine=true,shape=RoundedCornerShape(18.dp),trailingIcon={if(query.isNotBlank())IconButton(onClick={query=""}){Icon(Icons.Default.Close,"Cancella ricerca")}})}
+                                item{OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),placeholder={Text("Cerca app o funzionalità")},leadingIcon={Icon(Icons.Default.Search,null)},singleLine=true,shape=RoundedCornerShape(18.dp),trailingIcon={if(query.isNotBlank())IconButton(onClick={query=""}){Icon(Icons.Default.Close,"Cancella ricerca")}})}
                                 item{Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
                                     listOf("Tutte","Installate","Da installare").forEachIndexed{i,label->FilterChip(selected=filter==i,onClick={filter=i},label={Text(label)},shape=RoundedCornerShape(16.dp),colors=FilterChipDefaults.filterChipColors(selectedContainerColor=colors.primaryContainer,selectedLabelColor=colors.onPrimaryContainer))}
                                 }}
@@ -233,7 +244,6 @@ class MainActivity:ComponentActivity(){
                                     }
                                 }}}
                             }
-                            val filtered=entries.filter{it.name.contains(query,true)||it.repo.contains(query,true)}
                             val sections=if(tab==1)listOf("Da aggiornare" to updates) else buildList {
                                 if(filter!=2)add("Installate" to filtered.filter{installed[it]!=null})
                                 if(filter!=1)add("Disponibili" to filtered.filter{installed[it]==null})
@@ -363,6 +373,7 @@ class MainActivity:ComponentActivity(){
             selected?.let{e->
                 val current=installed[e]
                 val state=states[e]?:Store.UiState(Store.Phase.AVAILABLE)
+                val guide=AppGuides.find(e.name)
                 var notesExpanded by remember(e.pkg){mutableStateOf(false)}
                 var appAuto by remember(e.pkg){mutableStateOf(Store.enabled(this@MainActivity,e))}
                 Dialog(onDismissRequest={selected=null},properties=DialogProperties(usePlatformDefaultWidth=false)){
@@ -384,6 +395,9 @@ class MainActivity:ComponentActivity(){
                                 }
                                 HorizontalDivider(color=colors.outlineVariant)
                                 Column(Modifier.weight(1f,fill=false).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)){
+                                    guide?.let{
+                                        Text(it.summary,style=MaterialTheme.typography.bodyLarge,color=colors.onSurface)
+                                    }
                                     if(current!=null){
                                         Button(onClick={if(openApp(e))selected=null},modifier=Modifier.fillMaxWidth()){Text("Apri applicazione")}
                                     }
@@ -398,6 +412,7 @@ class MainActivity:ComponentActivity(){
                                         }
                                     }
                                     if(state.detail.isNotBlank())Text(state.detail,style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                                    if(guide!=null)GuidePanel(e.pkg,guide)
                                     if(current!=null){
                                         FluidEngine.Panel(Modifier.fillMaxWidth(),18.dp){
                                             Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically){
@@ -437,3 +452,46 @@ class MainActivity:ComponentActivity(){
 
 
 
+
+@Composable private fun GuidePanel(pkg:String,guide:AppGuide){
+    var expanded by rememberSaveable(pkg){mutableStateOf(false)}
+    val colors=MaterialTheme.colorScheme
+    val type=MaterialTheme.typography
+    FluidEngine.Panel(Modifier.fillMaxWidth(),18.dp){
+        Column(Modifier.fillMaxWidth()){
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                    .semantics{stateDescription=if(expanded)"Espansa" else "Ridotta"}
+                    .clickable(role=Role.Button,onClickLabel=if(expanded)"Riduci guida" else "Mostra guida"){expanded=!expanded}
+                    .padding(horizontal=14.dp,vertical=13.dp),
+                verticalAlignment=Alignment.CenterVertically
+            ){
+                Column(Modifier.weight(1f)){
+                    Text("Come funziona",style=type.titleMedium,fontWeight=FontWeight.SemiBold)
+                    if(!expanded)Text("Guida rapida in 3 passaggi",style=type.bodySmall,color=colors.onSurfaceVariant)
+                }
+                Icon(if(expanded)Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,null)
+            }
+            if(expanded){
+                Column(Modifier.fillMaxWidth().padding(start=14.dp,end=14.dp,bottom=16.dp),
+                    verticalArrangement=Arrangement.spacedBy(14.dp)){
+                    Text(guide.about,style=type.bodyMedium,color=colors.onSurfaceVariant)
+                    HorizontalDivider(color=colors.outlineVariant)
+                    guide.steps.forEachIndexed{index,step->
+                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                            Box(Modifier.sizeIn(minWidth=28.dp,minHeight=28.dp)
+                                .background(colors.primaryContainer,RoundedCornerShape(12.dp)).padding(4.dp),
+                                contentAlignment=Alignment.Center){
+                                Text((index+1).toString(),style=type.labelLarge,fontWeight=FontWeight.Bold,color=colors.onPrimaryContainer)
+                            }
+                            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)){
+                                Text(step.title,style=type.titleSmall,fontWeight=FontWeight.SemiBold)
+                                Text(step.instruction,style=type.bodyMedium,color=colors.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
