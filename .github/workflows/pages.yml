@@ -1,0 +1,72 @@
+name: Sito web dello store
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['screenshots/**', '**/AppGuides.kt', '.github/workflows/pages.yml']
+  schedule:
+    - cron: '17 * * * *'
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Genera le pagine
+        run: |
+          python3 - <<'PY'
+          import base64,glob,html,json,os,re,shutil,urllib.parse,urllib.request
+          CAT='https://github.com/mdo-video/MDO-App-Store/releases/download/catalog-v1/catalog-v2.json'
+          BASE='https://mdo-video.github.io/MDO-App-Store/'
+          apps=json.load(urllib.request.urlopen(CAT))['apps']
+          kt=open('app/src/main/java/it/mdovideo/store/AppGuides.kt',encoding='utf-8').read()
+          S=r'"((?:[^"\\]|\\.)*)"'
+          guides={}
+          for block in re.split(r'(?="[^"\n]+" to AppGuide\()',kt)[1:]:
+              block=block.split('fun find')[0]
+              m=re.match(S+r' to AppGuide\(\s*'+S+r',\s*'+S,block)
+              guides[m[1]]=(m[2],m[3],re.findall(r'GuideStep\('+S+r',\s*'+S,block))
+          CSS='''body{margin:0;background:#0c1110;color:#e8e6ea;font:16px/1.5 system-ui,sans-serif}
+          main{max-width:640px;margin:auto;padding:24px 18px}a{color:#b6e9dc}
+          .head{display:flex;gap:16px;align-items:center}.head img{width:80px;height:80px;border-radius:20px}
+          h1{margin:0;font-size:28px}small{color:#b8b5bd}
+          .btn{display:block;text-align:center;background:#b6e9dc;color:#14332c;border-radius:30px;padding:14px;font-weight:600;text-decoration:none;margin:20px 0}
+          .shots{display:flex;gap:10px;overflow-x:auto}.shots img{height:420px;border-radius:16px}
+          li{margin-bottom:8px}.list a{display:flex;gap:14px;align-items:center;padding:10px 0;text-decoration:none}.list img{width:48px;height:48px;border-radius:12px}'''
+          e=html.escape
+          def page(title,desc,image,body):
+              return f'<!doctype html><html lang="it"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{e(title)}</title><meta property="og:title" content="{e(title)}"><meta property="og:description" content="{e(desc)}"><meta property="og:image" content="{e(image)}"><style>{CSS}</style><main>{body}</main></html>'
+          os.makedirs('site',exist_ok=True)
+          if os.path.isdir('screenshots'): shutil.copytree('screenshots','site/screenshots',dirs_exist_ok=True)
+          rows=''
+          for a in apps:
+              name=a['name']; slug=name.replace(' ','-'); d=f'site/{slug}'; os.makedirs(d,exist_ok=True)
+              icon=''
+              if a.get('icon'):
+                  open(d+'/icon.png','wb').write(base64.b64decode(a['icon'])); icon=BASE+urllib.parse.quote(slug)+'/icon.png'
+              summary,about,steps=guides.get(name,('','',[]))
+              shots=sorted(glob.glob(f'screenshots/{glob.escape(name)}/*.jpg'))
+              body=f'<div class="head"><img src="{e(icon)}" alt=""><div><h1>{e(name)}</h1><small>MDO · v{e(a["version"])} · Android</small></div></div><a class="btn" href="{e(a["url"])}">Scarica APK</a>'
+              if shots: body+='<div class="shots">'+''.join(f'<img src="../{urllib.parse.quote(s)}" alt="Schermata di {e(name)}">' for s in shots)+'</div>'
+              body+=f'<p>{e(summary)}</p><p><small>{e(about)}</small></p>'
+              if steps: body+='<h2>Come funziona</h2><ol>'+''.join(f'<li><b>{e(t)}</b><br>{e(x)}</li>' for t,x in steps)+'</ol>'
+              body+='<p><a href="../">Tutte le app</a></p>'
+              open(d+'/index.html','w',encoding='utf-8').write(page(name,summary,icon,body))
+              rows+=f'<a href="{urllib.parse.quote(slug)}/"><img src="{e(icon)}" alt=""><span>{e(name)}<br><small>{e(summary)}</small></span></a>'
+          open('site/index.html','w',encoding='utf-8').write(page('MDO App Store','Le app MDO per Android','',f'<h1>MDO App Store</h1><div class="list">{rows}</div>'))
+          print(len(apps),'app,',len(guides),'guide')
+          PY
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4
