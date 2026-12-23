@@ -391,6 +391,7 @@ class MainActivity:ComponentActivity(){
                                         Text(e.name,style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
                                         Text(if(current!=null)"Installata · v"+current.versionName else "Disponibile · v"+e.version,style=MaterialTheme.typography.bodyMedium,color=colors.onSurfaceVariant)
                                     }
+                                    IconButton(onClick={startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT,e.name).putExtra(Intent.EXTRA_TEXT,"Prova "+e.name+" (Android): "+e.url),"Condividi "+e.name))}){Icon(Icons.Default.Share,"Condividi")}
                                     IconButton(onClick={selected=null}){Icon(Icons.Default.Close,"Chiudi")}
                                 }
                                 HorizontalDivider(color=colors.outlineVariant)
