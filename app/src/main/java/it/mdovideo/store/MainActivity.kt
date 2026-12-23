@@ -412,6 +412,7 @@ class MainActivity:ComponentActivity(){
                                         }
                                     }
                                     if(state.detail.isNotBlank())Text(state.detail,style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                                    Screenshots(e.name)
                                     if(guide!=null)GuidePanel(e.pkg,guide)
                                     if(current!=null){
                                         FluidEngine.Panel(Modifier.fillMaxWidth(),18.dp){
