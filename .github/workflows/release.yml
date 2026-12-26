@@ -95,8 +95,14 @@ jobs:
           gradle assembleRelease -Pvc="$GITHUB_RUN_NUMBER" --no-daemon
           cp app/build/outputs/apk/release/app-release.apk MDO-App-Store.apk
           python3 mdo-ai/tools/provision_firebase.py
+          if [ ! -s mdo-ai/app/src/main/assets/firebase-cloud.json ]; then
+            echo "::error::Configurazione Firebase MDO mancante. Impostare il secret MDO_AI_FIREBASE_CONFIG prima di pubblicare."
+            exit 1
+          fi
           gradle -p mdo-ai assembleRelease -Pvc="$GITHUB_RUN_NUMBER" --no-daemon
           cp mdo-ai/app/build/outputs/apk/release/app-release.apk MDO-AI.apk
+          unzip -t MDO-AI.apk assets/firebase-cloud.json
+          echo "Configurazione Firebase condivisa presente nell'APK MDO AI."
           SIGN="$ANDROID_HOME/build-tools/36.0.0/apksigner"
           "$SIGN" verify --print-certs MDO-App-Store.apk
           "$SIGN" verify --print-certs MDO-AI.apk
@@ -120,6 +126,6 @@ jobs:
             gh release create "$TAG" MDO-App-Store.apk MDO-AI.apk "$RUNNER_TEMP/recovery/signing-recovery.p12" "$RUNNER_TEMP/recovery/signing-password.enc" --draft --target "$GITHUB_SHA" --title "MDO App Store 1.0.$GITHUB_RUN_NUMBER" --notes "Prima release firmata. Catalogo MDO e aggiornamenti centralizzati. I due file recovery sono backup cifrati: non installarli."
             gh release edit "$TAG" --draft=false --latest
           else
-            gh release create "$TAG" MDO-App-Store.apk MDO-AI.apk --latest --target "$GITHUB_SHA" --title "MDO App Store 1.0.$GITHUB_RUN_NUMBER" --notes "Schede app con sintesi e guida rapida in tre passaggi. Cerca anche per funzionalità, per esempio microfono, codice QR o carburante."
+            gh release create "$TAG" MDO-App-Store.apk MDO-AI.apk --latest --target "$GITHUB_SHA" --title "MDO App Store 1.0.$GITHUB_RUN_NUMBER" --notes "MDO AI: servizio Gemini online condiviso, configurazione Firebase inclusa, attivazione in-app senza chiavi personali. Gemma offline resta disponibile. Verifica della connessione richiesta sul dispositivo."
           fi
 
