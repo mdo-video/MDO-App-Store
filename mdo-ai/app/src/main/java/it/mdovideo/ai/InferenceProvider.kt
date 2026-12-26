@@ -38,10 +38,17 @@ class InferenceProvider:ContentProvider(){
         return Bundle().apply {
             when(method){
                 "status"->{
+                    putInt("protocol",2)
                     putBoolean("ready",LocalEngine.ready(c))
                     putBoolean("cloud_configured",CloudEngine.configured(c))
                     putBoolean("cloud_enabled",CloudEngine.enabled(c))
                     putBoolean("cloud_authorized",CloudEngine.allowed(c,caller))
+                    putInt("cloud_remaining",CloudEngine.remaining(c))
+                }
+                "generate_auto"->{
+                    val prompt=extras?.getString("prompt").orEmpty()
+                    try{val answer=SharedInference.generate(c,prompt,SharedInference.AUTO,CloudEngine.allowed(c,caller));putString("text",answer.text);putString("engine",answer.engine)}
+                    catch(e:Exception){putString("error",e.message?:"Analisi non riuscita")}
                 }
                 "generate_cloud"->{
                     if(!CloudEngine.allowed(c,caller))throw SecurityException("Gemini non autorizzato per questa app")
