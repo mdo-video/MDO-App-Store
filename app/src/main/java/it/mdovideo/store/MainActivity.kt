@@ -101,6 +101,10 @@ class MainActivity:ComponentActivity(){
         if(entries.isNotEmpty())Store.prefs(this).edit().putStringSet("after_permission",entries.map{it.pkg}.toSet()).apply()
         startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+packageName)))
     }
+    override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<out String>,grantResults:IntArray){
+        super.onRequestPermissionsResult(requestCode,permissions,grantResults)
+        if(requestCode==200 && grantResults.firstOrNull()==PackageManager.PERMISSION_GRANTED)Store.checkCatalogNow(this)
+    }
     private fun notificationPermission(){if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS),200)}
     private fun openApp(e:Entry):Boolean {
         if(e.pkg==packageName)return true
@@ -135,7 +139,7 @@ class MainActivity:ComponentActivity(){
     @Composable private fun StoreScreen(){
         val scope=rememberCoroutineScope();val prefs=Store.prefs(this)
         var entries by remember{mutableStateOf(Store.cached(this))};var refreshing by remember{mutableStateOf(false)};var warning by remember{mutableStateOf("")}
-        var tab by remember{mutableIntStateOf(0)};var theme by remember{mutableIntStateOf(prefs.getInt("theme",0))};var auto by remember{mutableStateOf(Store.auto(this))};var wifi by remember{mutableStateOf(Store.wifi(this))};var tick by remember{mutableIntStateOf(0)}
+        var tab by remember{mutableIntStateOf(if(intent?.action==Store.OPEN_UPDATES)1 else 0)};var theme by remember{mutableIntStateOf(prefs.getInt("theme",0))};var auto by remember{mutableStateOf(Store.auto(this))};var wifi by remember{mutableStateOf(Store.wifi(this))};var tick by remember{mutableIntStateOf(0)}
         var silent by remember{mutableStateOf(SilentInstaller.enabled(this))}
         val shizukuRunning=remember(tick){SilentInstaller.running()}
         val shizukuAuthorized=remember(tick){SilentInstaller.authorized()}
@@ -149,7 +153,7 @@ class MainActivity:ComponentActivity(){
             if(resumed&&visible)Store.foregroundConfirmation(this@MainActivity,entries+ShizukuBootstrap.entry(this@MainActivity))
             tick++;delay(1000)
         }}
-        LaunchedEffect(Unit){while(true){delay(120000);if(resumed&&visible)refresh(false)}}
+        LaunchedEffect(Unit){while(true){delay(60000);if(resumed&&visible)refresh(false)}}
         val shizukuEntry=remember{ShizukuBootstrap.entry(this@MainActivity)}
         val shizukuInfo=remember(tick){Store.info(this@MainActivity,shizukuEntry.pkg)}
         val shizukuState=remember(tick,queued){Store.uiState(this@MainActivity,shizukuEntry,shizukuInfo,queued)}
