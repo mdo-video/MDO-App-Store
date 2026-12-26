@@ -85,6 +85,33 @@ internal object Store {
         val nm=c.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("updates","Installazione e aggiornamenti",NotificationManager.IMPORTANCE_DEFAULT))
         nm.createNotificationChannel(NotificationChannel("new_apps","Nuove app disponibili",NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel(AVAILABLE_CHANNEL,"Aggiornamenti disponibili",NotificationManager.IMPORTANCE_HIGH))
+    }
+    const val OPEN_UPDATES = "it.mdovideo.store.OPEN_UPDATES"
+    private const val AVAILABLE_CHANNEL = "available_updates"
+    private fun announceAvailableUpdates(c:Context,previous:List<Entry>,entries:List<Entry>){
+        notifyChannel(c)
+        val p=prefs(c)
+        val nm=c.getSystemService(NotificationManager::class.java)
+        val availablePackages=entries.map{it.pkg}.toSet()
+        for(old in previous)if(old.pkg !in availablePackages)nm.cancel("available:"+old.pkg,1)
+        for(e in entries){
+            val installed=info(c,e.pkg)
+            val canUpdate=installed!=null && code(installed)<e.code && compatible(e) && e.signer in signers(installed)
+            if(!canUpdate){nm.cancel("available:"+e.pkg,1);continue}
+            val key="announced_update:"+e.pkg
+            if(!LiveReleasePolicy.shouldAnnounce(code(installed!!),e.code,p.getLong(key,0)))continue
+            if(!notificationsAllowed(c)||!nm.areNotificationsEnabled()||
+                nm.getNotificationChannel(AVAILABLE_CHANNEL).importance==NotificationManager.IMPORTANCE_NONE)continue
+            val intent=Intent(c,MainActivity::class.java).setAction(OPEN_UPDATES).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            val open=PendingIntent.getActivity(c,0,intent,PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val notification=Notification.Builder(c,AVAILABLE_CHANNEL)
+                .setSmallIcon(R.drawable.store_icon).setContentTitle(e.name+" · nuovo aggiornamento")
+                .setContentText("Versione "+e.version+" disponibile. Tocca per aggiornare.")
+                .setContentIntent(open).setAutoCancel(true).build()
+            if(runCatching{nm.notify("available:"+e.pkg,1,notification)}.isSuccess)
+                p.edit().putLong(key,e.code).apply()
+        }
     }
     private fun announceNewApps(c:Context,previous:List<Entry>,entries:List<Entry>){
         val p=prefs(c)
@@ -149,6 +176,7 @@ internal object Store {
         val af=android.util.AtomicFile(catalogFile(c));val stream=af.startWrite()
         try{stream.write(raw);af.finishWrite(stream)}catch(e:Exception){af.failWrite(stream);throw e}
         runCatching { announceNewApps(c,previous,entries) }
+        runCatching { announceAvailableUpdates(c,previous,entries) }
         prefs(c).edit().putLong("checked",System.currentTimeMillis()).apply();return entries
     }
     fun info(c:Context,pkg:String):PackageInfo?=try{c.packageManager.getPackageInfo(pkg, if(Build.VERSION.SDK_INT>=28)PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES)}catch(e:PackageManager.NameNotFoundException){null}
@@ -622,7 +650,7 @@ class InstallResult:BroadcastReceiver(){
                     Store.finishBatchItem(c,member)
                     Store.prefs(c).edit().remove("batch:"+member).remove("presented:"+pkg).apply()
                     if(status==PackageInstaller.STATUS_SUCCESS){
-                        Store.status(c,member,"Installata · aggiornata");Store.clearDownloads(c,member,versions[index])
+                        Store.status(c,member,"Installata · aggiornata");nm.cancel("available:"+member,1);Store.clearDownloads(c,member,versions[index])
                         Store.prefs(c).edit().remove("declined:"+member).remove("retry:"+member).apply()
                     }else{
                         Store.status(c,member,"Gruppo non installato · APK conservato")
@@ -644,7 +672,7 @@ class InstallResult:BroadcastReceiver(){
             runCatching { nm.notify(id,Notification.Builder(c,"updates").setSmallIcon(R.drawable.store_icon).setContentTitle("Conferma aggiornamento MDO").setContentText(pkg).setContentIntent(action).setAutoCancel(true).build()) }
             // The foreground Activity presents manual confirmations once; never launch a system UI from a background receiver.
         }
-        PackageInstaller.STATUS_SUCCESS->{confirmations.remove(pkg);Store.finishSession(c,pkg);Store.status(c,pkg,"Installata · aggiornata");nm.cancel(id);Store.clearDownloads(c,pkg,i.getLongExtra("version",-1));Store.prefs(c).edit().remove("declined:"+pkg).remove("retry:"+pkg).apply()}
+        PackageInstaller.STATUS_SUCCESS->{confirmations.remove(pkg);Store.finishSession(c,pkg);Store.status(c,pkg,"Installata · aggiornata");nm.cancel(id);nm.cancel("available:"+pkg,1);Store.clearDownloads(c,pkg,i.getLongExtra("version",-1));Store.prefs(c).edit().remove("declined:"+pkg).remove("retry:"+pkg).apply()}
         else->{confirmations.remove(pkg);Store.finishSession(c,pkg);Store.status(c,pkg,"Installazione non riuscita o annullata: "+i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty().take(180));if(status==PackageInstaller.STATUS_FAILURE_ABORTED)Store.prefs(c).edit().putLong("declined:"+pkg,i.getLongExtra("version",-1)).apply() else Store.prefs(c).edit().putLong("retry:"+pkg,System.currentTimeMillis()+30*60*1000).apply();nm.cancel(id)}
     }
     if(status!=PackageInstaller.STATUS_PENDING_USER_ACTION){
