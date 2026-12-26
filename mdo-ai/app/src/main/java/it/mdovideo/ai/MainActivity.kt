@@ -64,7 +64,7 @@ class MainActivity:ComponentActivity(){
         var activating by remember{mutableStateOf(false)}
         var cloudMessage by remember{mutableStateOf("")}
         val requestingPackage=remember{callingPackage?.takeIf{it in Clients.packages}}
-        var askClient by rememberSaveable{mutableStateOf(requestingPackage!=null)}
+        var askClient by rememberSaveable{mutableStateOf(requestingPackage!=null&&!Clients.allowed(this,requestingPackage))}
         var cloudConsent by rememberSaveable{mutableStateOf(false)}
         LaunchedEffect(Unit){Clients.packages.keys.forEach{grants[it]=Clients.allowed(this@MainActivity,it);cloudGrants[it]=CloudEngine.allowed(this@MainActivity,it)}}
         val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
@@ -164,7 +164,7 @@ class MainActivity:ComponentActivity(){
                                     scope.launch{
                                         val selectedMode=mode
                                         val answer=withContext(Dispatchers.IO){runCatching{SharedInference.generate(this@MainActivity,"Rispondi in italiano in modo conciso.\n"+history,selectedMode,cloudEnabled)}}
-                                        answer.onSuccess{messages.add(it.engine to it)}.onFailure{status=it.message?:"Errore modello"};busy=false
+                                        answer.onSuccess{messages.add(it.engine to it.text)}.onFailure{status=it.message?:"Errore modello"};busy=false
                                     }
                                 },enabled=!occupied&&prompt.isNotBlank()&&(if(mode=="local")ready else cloudEnabled),modifier=Modifier.weight(1f)){Text("Invia")}
                             }
