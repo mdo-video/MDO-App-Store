@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -154,6 +155,7 @@ class MainActivity:ComponentActivity(){
             tick++;delay(1000)
         }}
         LaunchedEffect(Unit){while(true){delay(60000);if(resumed&&visible)refresh(false)}}
+        LaunchedEffect(tab){if(tab==1)refresh(true)}
         val shizukuEntry=remember{ShizukuBootstrap.entry(this@MainActivity)}
         val shizukuInfo=remember(tick){Store.info(this@MainActivity,shizukuEntry.pkg)}
         val shizukuState=remember(tick,queued){Store.uiState(this@MainActivity,shizukuEntry,shizukuInfo,queued)}
@@ -208,16 +210,16 @@ class MainActivity:ComponentActivity(){
                 }
             }){pad->
                 Box(Modifier.fillMaxSize().padding(pad),contentAlignment=Alignment.TopCenter){
-                    LazyColumn(Modifier.widthIn(max=820.dp).fillMaxWidth(),contentPadding=PaddingValues(horizontal=16.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+                    PullToRefreshBox(isRefreshing=refreshing,onRefresh={refresh(true)},modifier=Modifier.widthIn(max=820.dp).fillMaxSize()){
+                    LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(horizontal=16.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
                         item{Row(verticalAlignment=Alignment.CenterVertically){Image(painterResource(R.drawable.store_icon),null,Modifier.size(54.dp).clip(RoundedCornerShape(16.dp)));Spacer(Modifier.width(12.dp));Column(Modifier.weight(1f)){Text("MDO App Store",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold);Text("Il tuo ecosistema digitale",style=MaterialTheme.typography.bodyMedium,color=colors.onSurfaceVariant)};IconButton(onClick={refresh()},enabled=!refreshing){Icon(Icons.Default.Refresh,"Aggiorna catalogo")}}}
-                        if(refreshing)item{LinearProgressIndicator(Modifier.fillMaxWidth())}
                         if(warning.isNotBlank())item{Text(warning,color=colors.onSurfaceVariant)}
                         if(tab!=2){
                             if(tab==0){
                                 item{FluidEngine.Panel(Modifier.fillMaxWidth(),20.dp,true){
                                     Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically){
                                         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)){
-                                            Text(if(entries.isEmpty())"Catalogo in attesa" else if(updates.isEmpty())"Tutto aggiornato" else if(updates.size==1)"1 aggiornamento disponibile" else "${updates.size} aggiornamenti",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
+                                            Text(if(refreshing)"Controllo aggiornamenti…" else if(entries.isEmpty())"Catalogo in attesa" else if(updates.isEmpty())"Tutto aggiornato" else if(updates.size==1)"1 aggiornamento disponibile" else "${updates.size} aggiornamenti",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
                                             Text(if(auto)"Download automatici attivi" else "Download automatici disattivati",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
                                         }
                                         if(updates.isNotEmpty())Button(onClick={tab=1},contentPadding=PaddingValues(horizontal=14.dp,vertical=8.dp)){Text("Vedi")}
@@ -230,7 +232,7 @@ class MainActivity:ComponentActivity(){
                                 }}
                             }else{
                                 item{FluidEngine.Panel(Modifier.fillMaxWidth(),20.dp,true){Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-                                    Text(if(updates.isEmpty())"Tutto aggiornato" else "${updates.size} aggiornamenti disponibili",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
+                                    Text(if(refreshing)"Controllo aggiornamenti…" else if(updates.isEmpty())"Tutto aggiornato" else "${updates.size} aggiornamenti disponibili",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
                                     Text(if(auto)"Download attivi" else "Download disattivati",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
                                     val migration=updates.count{!Store.silentEligible(this@MainActivity,it)}
                                     if(migration>0)Text("$migration app potrebbero richiedere una conferma Android iniziale. Lo Store aggiorna in sequenza.",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
@@ -303,7 +305,7 @@ class MainActivity:ComponentActivity(){
                                     }
                                 }}
                             }
-                            if(sections.all{it.second.isEmpty()})item{Text(if(entries.isEmpty())"Catalogo ancora vuoto." else if(tab==1)"Non ci sono aggiornamenti disponibili." else "Nessuna app trovata.",color=colors.onSurfaceVariant,modifier=Modifier.padding(8.dp))}
+                            if(!refreshing&&sections.all{it.second.isEmpty()})item{Text(if(entries.isEmpty())"Catalogo ancora vuoto." else if(tab==1)"Non ci sono aggiornamenti disponibili." else "Nessuna app trovata.",color=colors.onSurfaceVariant,modifier=Modifier.padding(8.dp))}
                         }else{
                             item{FluidEngine.Panel(Modifier.fillMaxWidth(),20.dp){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
                                 Text("Aggiornamenti",style=MaterialTheme.typography.titleLarge)
@@ -371,6 +373,7 @@ class MainActivity:ComponentActivity(){
                             item{FluidEngine.Panel(Modifier.fillMaxWidth(),20.dp){Column(Modifier.padding(16.dp)){Text("Aspetto",style=MaterialTheme.typography.titleLarge);Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){listOf("Sistema","Chiaro","Scuro").forEachIndexed{i,s->FilterChip(selected=theme==i,onClick={theme=i;prefs.edit().putInt("theme",i).apply()},label={Text(s)})}}}}}
                             item{FluidEngine.Panel(Modifier.fillMaxWidth(),20.dp){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){Text("MDO App Store",style=MaterialTheme.typography.titleLarge);Text("Versione "+Store.info(this@MainActivity,packageName)?.versionName);Text("Anche lo store viene aggiornato dal catalogo, con la stessa firma. Android può richiedere conferma.",style=MaterialTheme.typography.bodySmall);OutlinedButton(onClick={refresh()},modifier=Modifier.fillMaxWidth()){Text("Cerca aggiornamenti")}}}}
                         }
+                    }
                     }
                 }
             }
