@@ -101,7 +101,7 @@ class MainActivity:ComponentActivity(){
         if(entries.isNotEmpty())Store.prefs(this).edit().putStringSet("after_permission",entries.map{it.pkg}.toSet()).apply()
         startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+packageName)))
     }
-    override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<out String>,grantResults:IntArray){
+    override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<String>,grantResults:IntArray){
         super.onRequestPermissionsResult(requestCode,permissions,grantResults)
         if(requestCode==200 && grantResults.firstOrNull()==PackageManager.PERMISSION_GRANTED)Store.checkCatalogNow(this)
     }
@@ -218,7 +218,7 @@ class MainActivity:ComponentActivity(){
                                     Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically){
                                         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)){
                                             Text(if(entries.isEmpty())"Catalogo in attesa" else if(updates.isEmpty())"Tutto aggiornato" else if(updates.size==1)"1 aggiornamento disponibile" else "${updates.size} aggiornamenti",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
-                                            Text(if(auto)"Aggiornamenti automatici attivi" else "Aggiornamenti automatici disattivati",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                                            Text(if(auto)"Download automatici attivi" else "Download automatici disattivati",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
                                         }
                                         if(updates.isNotEmpty())Button(onClick={tab=1},contentPadding=PaddingValues(horizontal=14.dp,vertical=8.dp)){Text("Vedi")}
                                         else Icon(Icons.Default.CheckCircle,"Aggiornata",tint=colors.primary,modifier=Modifier.size(28.dp))
@@ -231,7 +231,7 @@ class MainActivity:ComponentActivity(){
                             }else{
                                 item{FluidEngine.Panel(Modifier.fillMaxWidth(),20.dp,true){Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                                     Text(if(updates.isEmpty())"Tutto aggiornato" else "${updates.size} aggiornamenti disponibili",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
-                                    Text(if(auto)"Automatici attivi" else "Automatici disattivati",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                                    Text(if(auto)"Download attivi" else "Download disattivati",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
                                     val migration=updates.count{!Store.silentEligible(this@MainActivity,it)}
                                     if(migration>0)Text("$migration app potrebbero richiedere una conferma Android iniziale. Lo Store aggiorna in sequenza.",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
                                     if(recovering){LinearProgressIndicator(Modifier.fillMaxWidth());Text("Ripristino coda · i file scaricati vengono conservati",style=MaterialTheme.typography.bodySmall)}
@@ -307,7 +307,7 @@ class MainActivity:ComponentActivity(){
                         }else{
                             item{FluidEngine.Panel(Modifier.fillMaxWidth(),20.dp){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
                                 Text("Aggiornamenti",style=MaterialTheme.typography.titleLarge)
-                                Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Aggiornamenti automatici");Text("App già installate, anche in background",style=MaterialTheme.typography.bodySmall)};Switch(checked=auto,onCheckedChange={auto=it;prefs.edit().putBoolean("auto",it).apply();if(it)notificationPermission();Store.setSchedule(this@MainActivity)})}
+                                Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Download automatici");Text("Scarica in background e conferma dalla notifica",style=MaterialTheme.typography.bodySmall)};Switch(checked=auto,onCheckedChange={auto=it;prefs.edit().putBoolean("auto",it).apply();if(it)notificationPermission();Store.setSchedule(this@MainActivity)})}
                                 Row(verticalAlignment=Alignment.CenterVertically){Text("Solo Wi-Fi / rete non a consumo",Modifier.weight(1f));Switch(checked=wifi,onCheckedChange={wifi=it;prefs.edit().putBoolean("wifi",it).apply();Store.setSchedule(this@MainActivity)})}
                                 OutlinedButton(onClick={authorize()},modifier=Modifier.fillMaxWidth()){Text(if(packageManager.canRequestPackageInstalls())"Autorizzazione installazione attiva" else "Autorizza installazione app")}
                                 OutlinedButton(onClick={notificationPermission()},modifier=Modifier.fillMaxWidth()){Text("Abilita notifiche app e aggiornamenti")}
@@ -422,7 +422,7 @@ class MainActivity:ComponentActivity(){
                                     if(current!=null){
                                         FluidEngine.Panel(Modifier.fillMaxWidth(),18.dp){
                                             Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically){
-                                                Column(Modifier.weight(1f)){Text("Aggiornamenti automatici",fontWeight=FontWeight.Medium);Text("Per questa app",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)}
+                                                Column(Modifier.weight(1f)){Text("Download automatici",fontWeight=FontWeight.Medium);Text("Per questa app",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)}
                                                 Switch(checked=appAuto,onCheckedChange={appAuto=it;prefs.edit().putBoolean("enable:"+e.pkg,it).apply();if(it)Store.checkNow(this@MainActivity);tick++})
                                             }
                                         }
