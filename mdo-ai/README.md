@@ -1,7 +1,15 @@
-# MDO AI
-APK Android ARM64 separato dallo store. CPU LiteRT-LM. L'app usa Internet esclusivamente per il download del modello ufficiale Gemma 3 1B IT INT4 dopo accettazione della licenza Hugging Face. Il modello non è incluso nell'APK. Il token di sola lettura, se richiesto, resta in memoria durante il download e non viene salvato o trasmesso a host di redirect. L'inferenza rimane offline. L'importazione manuale è ancora disponibile. Il download sopravvive alla rotazione finché il processo resta attivo; una chiusura forzata può interromperlo.
-Build: gradle -p mdo-ai assembleDebug (Gradle 8.13, JDK 17, Android SDK 36). La release usa la firma già configurata nello store.
-API locale v1: URI content://it.mdovideo.ai.inference, ContentResolver.call(uri, "status", null, null) restituisce ready; call(uri,"generate",null, Bundle con stringa prompt) restituisce text oppure error. Chiamare su thread di lavoro. Acqua e Rifornimento devono dichiarare queries per authority e ottenere consenso in MDO AI; firma del chiamante memorizzata. I client esistenti non sono ancora modificati. Il modello si carica per richiesta e viene chiuso dopo l'uso. Non usare il modello per calcoli esatti o come fonte di valori nutrizionali verificati.
-
-## Download senza account
-Distribuzione pubblica di terzi: https://huggingface.co/zendevvv/odoko-gemma3-1b a revisione e99e6e5c5e15889864722fb4f49fa4342e0e6157. Modello Gemma 3 INT4 non modificato, 584417280 byte; SHA-256 1325ae366d31950f137c9c357b9fa89448b176d76998180c08ceaca78bba98be. L'app mostra la copia completa delle condizioni, conserva consenso e NOTICE prima del download, verifica byte e SHA-256 prima di attivare il modello. Nessun account o token richiesto dalla fonte pubblica. Il modello non è incluso nell'APK. La disponibilità della fonte e l'inferenza su dispositivo devono essere verificate.
+# MDO AI — product-first
+Un'unica app Android ARM64, condivisa da tutte le app MDO. Gemma 3 si scarica una volta in-app, senza account; Gemini è attivabile dopo consenso senza account utente, con Firebase Auth anonima e App Check.
+## Provisioning una volta sola (amministratore)
+- Progetto Firebase Spark, app Android it.mdovideo.ai, firma SHA-256 ufficiale di MDO Store; App Check Play Integrity configurato per distribuzione fuori Play Store. Abilita Gemini Developer API, Firebase Auth anonima e modalità autenticati per AI Logic.
+- Verifica quote gratuite del modello, limita richieste per utente lato progetto, nessuna fatturazione, verifica dispositivo reale. Salva il file client google-services.json nel secret Actions MDO_AI_FIREBASE_CONFIG; non inserire chiavi Gemini/segreti nell'APK.
+- Genera una release. Gli utenti vedranno Attiva Gemini; il motore offline rimane indipendente. In caso di quota esaurita Auto usa Gemma, se pronta.
+## Contratto client v2
+Provider content://it.mdovideo.ai.inference. Clients autorizzati per package e firma. Richiamare su worker, verifica anche la firma del provider.
+- status: protocol, ready, cloud_configured, cloud_enabled, cloud_authorized, cloud_remaining.
+- generate: solo locale, compatibile v1.
+- generate_cloud: cloud esplicito, richiede consenso per il client.
+- generate_auto: Gemini se autorizzato e disponibile, altrimenti Gemma; restituisce text, engine oppure error. Non inviare dati al cloud senza consenso appropriato alla funzione.
+- Collegamento guidato: Intent esplicito MainActivity di it.mdovideo.ai via startActivityForResult; il provider ri-verifica la firma del chiamante. L'utente deve confermare.
+## Principio app MDO
+Nessun utente deve configurare un progetto cloud, chiavi o SDK. I servizi e le autorizzazioni sono condivisi; fallback offline, privacy per funzione, quota server e test su installazione pulita. Configurazioni tecniche solo in CI/amministrazione, nessun link esterno per il normale utilizzo.
