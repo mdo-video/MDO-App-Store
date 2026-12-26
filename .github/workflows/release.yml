@@ -57,6 +57,7 @@ jobs:
           RECOVERY_KEY: ${{ secrets.MDO_STORE_RECOVERY_PRIVATE }}
           KEY: ${{ secrets.MDO_STORE_KEY_BASE64 }}
           STORE_KEY_PASSWORD: ${{ secrets.MDO_STORE_KEY_PASSWORD }}
+          MDO_AI_FIREBASE_CONFIG: ${{ secrets.MDO_AI_FIREBASE_CONFIG }}
         run: |
           set -euo pipefail
           umask 077
@@ -93,6 +94,7 @@ jobs:
           fi
           gradle assembleRelease -Pvc="$GITHUB_RUN_NUMBER" --no-daemon
           cp app/build/outputs/apk/release/app-release.apk MDO-App-Store.apk
+          python3 mdo-ai/tools/provision_firebase.py
           gradle -p mdo-ai assembleRelease -Pvc="$GITHUB_RUN_NUMBER" --no-daemon
           cp mdo-ai/app/build/outputs/apk/release/app-release.apk MDO-AI.apk
           SIGN="$ANDROID_HOME/build-tools/36.0.0/apksigner"
