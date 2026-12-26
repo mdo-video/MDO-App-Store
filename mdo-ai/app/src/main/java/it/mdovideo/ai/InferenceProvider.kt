@@ -37,7 +37,18 @@ class InferenceProvider:ContentProvider(){
         if(!Clients.allowed(c,caller))throw SecurityException("App non autorizzata in MDO AI")
         return Bundle().apply {
             when(method){
-                "status"->putBoolean("ready",LocalEngine.ready(c))
+                "status"->{
+                    putBoolean("ready",LocalEngine.ready(c))
+                    putBoolean("cloud_configured",CloudEngine.configured(c))
+                    putBoolean("cloud_enabled",CloudEngine.enabled(c))
+                    putBoolean("cloud_authorized",CloudEngine.allowed(c,caller))
+                }
+                "generate_cloud"->{
+                    if(!CloudEngine.allowed(c,caller))throw SecurityException("Gemini non autorizzato per questa app")
+                    val prompt=extras?.getString("prompt").orEmpty()
+                    try{putString("text",CloudEngine.generate(c,prompt))}
+                    catch(e:Exception){putString("error",e.message?:"Analisi Gemini non riuscita")}
+                }
                 "generate"->{
                     val prompt=extras?.getString("prompt").orEmpty()
                     try{putString("text",LocalEngine.generate(c,prompt))}
