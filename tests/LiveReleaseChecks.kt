@@ -7,5 +7,10 @@ fun main(){
     check(!valid(code=63));check(!valid(code=62))
     check(!valid(repo="Other"));check(!valid(pkg="app.other"))
     check(!valid(cert="b".repeat(64)))
+    check(LiveReleasePolicy.shouldAnnounce(116,117,0))
+    check(!LiveReleasePolicy.shouldAnnounce(116,117,117))
+    check(!LiveReleasePolicy.shouldAnnounce(117,117,0))
+    check(!LiveReleasePolicy.shouldAnnounce(118,117,0))
+    check(LiveReleasePolicy.shouldAnnounce(116,118,117))
     println("Live release checks passed")
 }
