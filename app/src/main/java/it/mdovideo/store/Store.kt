@@ -89,6 +89,32 @@ internal object Store {
     }
     const val OPEN_UPDATES = "it.mdovideo.store.OPEN_UPDATES"
     private const val AVAILABLE_CHANNEL = "available_updates"
+    fun readyNotified(c:Context,e:Entry)=prefs(c).getLong("ready_update:"+e.pkg,0)==e.code && hasPreparedApk(c,e)
+    private fun announceReadyUpdate(c:Context,e:Entry,file:File){
+        if(readyNotified(c,e))return
+        notifyChannel(c)
+        val nm=c.getSystemService(NotificationManager::class.java)
+        if(!notificationsAllowed(c)||!nm.areNotificationsEnabled()||
+            nm.getNotificationChannel(AVAILABLE_CHANNEL).importance==NotificationManager.IMPORTANCE_NONE)return
+        val uri=androidx.core.content.FileProvider.getUriForFile(c,c.packageName+".updatefiles",file)
+        val view=Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        view.clipData=android.content.ClipData.newRawUri("APK verificato",uri)
+        // Do not hand the verified APK to an arbitrary third-party file opener.
+        val installer=c.packageManager.queryIntentActivities(view,PackageManager.MATCH_DEFAULT_ONLY or PackageManager.MATCH_SYSTEM_ONLY)
+            .firstOrNull{it.activityInfo.exported&&it.activityInfo.enabled&&it.activityInfo.packageName!=c.packageName}
+        val launch=if(installer!=null)view.setClassName(installer.activityInfo.packageName,installer.activityInfo.name)
+            else Intent(c,MainActivity::class.java).setAction(OPEN_UPDATES).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val open=PendingIntent.getActivity(c,e.pkg.hashCode(),launch,PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val notification=Notification.Builder(c,AVAILABLE_CHANNEL)
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle(e.name+" · aggiornamento pronto")
+            .setContentText("Versione "+e.version+" scaricata e verificata")
+            .setContentIntent(open).setAutoCancel(false)
+            .addAction(android.R.drawable.stat_sys_download_done,if(installer!=null)"Installa" else "Apri Store",open).build()
+        if(runCatching{nm.notify("available:"+e.pkg,1,notification)}.isSuccess)
+            prefs(c).edit().putLong("ready_update:"+e.pkg,e.code).apply()
+    }
     private fun announceAvailableUpdates(c:Context,previous:List<Entry>,entries:List<Entry>){
         notifyChannel(c)
         val p=prefs(c)
@@ -98,7 +124,9 @@ internal object Store {
         for(e in entries){
             val installed=info(c,e.pkg)
             val canUpdate=installed!=null && code(installed)<e.code && compatible(e) && e.signer in signers(installed)
-            if(!canUpdate){nm.cancel("available:"+e.pkg,1);continue}
+            if(!canUpdate){nm.cancel("available:"+e.pkg,1);if(installed!=null&&code(installed)>=e.code)clearDownloads(c,e.pkg,e.code);continue}
+            if(readyNotified(c,e))continue
+            if(auto(c)&&enabled(c,e)){nm.cancel("available:"+e.pkg,1);continue}
             val key="announced_update:"+e.pkg
             if(!LiveReleasePolicy.shouldAnnounce(code(installed!!),e.code,p.getLong(key,0)))continue
             if(!notificationsAllowed(c)||!nm.areNotificationsEnabled()||
@@ -467,8 +495,9 @@ internal object Store {
     }
     @Synchronized fun install(c:Context,e:Entry,automatic:Boolean,parent:Int=-1,prepareOnly:Boolean=false,stopped:()->Boolean){
         check(!resetting.get()&&!stopped()){"Aggiornamento annullato"}
+        require(!automatic||prepareOnly){"Gli aggiornamenti automatici devono attendere la conferma dalla notifica"}
         require(compatible(e)){"Android non compatibile"}
-        require(c.packageManager.canRequestPackageInstalls()){ "Abilita installazione app da questa fonte" }
+        if(!prepareOnly)require(c.packageManager.canRequestPackageInstalls()){ "Abilita installazione app da questa fonte" }
         val installed=info(c,e.pkg)
         if(installed!=null&&code(installed)>=e.code){clearDownloads(c,e.pkg,e.code);status(c,e.pkg,"Aggiornata");return}
         if(automatic&&(installed==null||!auto(c)||!enabled(c,e)))return
@@ -497,7 +526,7 @@ internal object Store {
             if(current!=null&&code(current)>=e.code){clearDownloads(c,e.pkg,e.code);status(c,e.pkg,"Aggiornata");return}
             if(current!=null)require(signers(current)==setOf(e.signer)){"Firma installata cambiata"}
             if(automatic&&current==null)return
-            if(prepareOnly){status(c,e.pkg,"APK verificato · pronto per installazione");return}
+            if(prepareOnly){status(c,e.pkg,"APK verificato · pronto per installazione");announceReadyUpdate(c,e,tmp);return}
             if(parent<0 && e.pkg!=ShizukuBootstrap.PKG && SilentInstaller.available(c)){
                 status(c,e.pkg,"Installazione silenziosa tramite Shizuku…")
                 try {
@@ -607,19 +636,13 @@ class AutoWorker(c:Context,p:WorkerParameters):Worker(c,p){override fun doWork()
     val entries=try{Store.refresh(c)}catch(e:Exception){return Result.retry()}
     if(!Store.auto(c))return Result.success()
     if(Store.queuedPackages(c).isNotEmpty())return if(QueuePolicy.retry(runAttemptCount))Result.retry() else Result.success()
-    if(!c.packageManager.canRequestPackageInstalls())return Result.success()
     for(e in entries.filter{Store.update(c,it)&&Store.enabled(c,it)&&Store.compatible(it)}.sortedBy{it.pkg==c.packageName}){
         if(isStopped||!Store.auto(c))break
         if(Store.queuedPackages(c).isNotEmpty())return if(QueuePolicy.retry(runAttemptCount))Result.retry() else Result.success()
         if(Store.prefs(c).getLong("declined:"+e.pkg,-1)==e.code||Store.prefs(c).getLong("retry:"+e.pkg,0)>System.currentTimeMillis())continue
         try{
-            if(!Store.silentEligible(c,e)){
-                if(!Store.hasPreparedApk(c,e))Store.submit(c,e,true,prepareOnly=true){isStopped}
-                continue
-            }
-            if(!Store.awaitSession(c){isStopped})return if(Store.waitingForAndroid(c,e.pkg,runAttemptCount))Result.retry() else Result.success()
-            if(!Store.submit(c,e,true){isStopped})return if(Store.waitingForAndroid(c,e.pkg,runAttemptCount))Result.retry() else Result.success()
-            if(!Store.awaitSession(c){isStopped})return if(QueuePolicy.retry(runAttemptCount))Result.retry() else Result.success()
+            // Automatic now means download + verify only. Installation is always user-initiated.
+            if(!Store.readyNotified(c,e))Store.submit(c,e,true,prepareOnly=true){isStopped}
         }catch(ex:Exception){Store.status(c,e.pkg,"Installazione non riuscita: "+(ex.message?:"Errore aggiornamento"));Store.prefs(c).edit().putLong("retry:"+e.pkg,System.currentTimeMillis()+30*60*1000).apply()}
     };return Result.success()
 }}
