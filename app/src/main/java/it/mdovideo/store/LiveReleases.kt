@@ -11,7 +11,7 @@ import java.util.concurrent.TimeUnit
  * Only update packages already in the verified catalog, with the same signer.
  * Store.install still verifies the actual downloaded APK's SHA, version, package and signature. */
 internal object LiveReleases {
-    private const val INTERVAL_MS=120_000L
+    private const val INTERVAL_MS=60_000L
     private var lastProbe:Long?=null
     private val pool=Executors.newFixedThreadPool(6)
 
