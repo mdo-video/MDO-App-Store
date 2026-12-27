@@ -30,6 +30,8 @@ private const val BASE="https://raw.githubusercontent.com/mdo-video/MDO-App-Stor
 private fun load(url:String):ImageBitmap? = runCatching{
     val c=URL(url).openConnection() as HttpURLConnection
     c.connectTimeout=8000; c.readTimeout=8000
+    c.useCaches=false
+    c.setRequestProperty("Cache-Control","no-cache")
     try{
         if(c.responseCode!=200) return@runCatching null
         val bytes=c.inputStream.use{it.readBytes()}
@@ -45,8 +47,10 @@ private fun load(url:String):ImageBitmap? = runCatching{
 @Composable internal fun Screenshots(name:String){
     key(name){
         val images by produceState(emptyList<ImageBitmap>()){
+            // Revalidate the presentation images each time the app sheet is opened.
+            val revision=System.currentTimeMillis()
             for(i in 1..6){
-                val image=withContext(Dispatchers.IO){load(BASE+Uri.encode(name)+"/"+i+".jpg")} ?: break
+                val image=withContext(Dispatchers.IO){load(BASE+Uri.encode(name)+"/"+i+".jpg?rev="+revision)} ?: break
                 value=value+image
             }
         }

@@ -169,6 +169,22 @@ class MainActivity:ComponentActivity(){
         val installed=remember(tick,entries){entries.associateWith{Store.info(this,it.pkg)}}
         val updates=entries.filter{e->installed[e]?.let{Store.code(it)<e.code}==true}
         val states=remember(tick,entries,queued){entries.associateWith{Store.uiState(this@MainActivity,it,installed[it],queued)}}
+        // Native Android confirmation prevents accidental removal; never interrupt an install.
+        fun canUninstall(e:Entry,state:Store.UiState):Boolean =
+            e.pkg!=packageName && installed[e]!=null &&
+                state.phase !in setOf(Store.Phase.QUEUED,Store.Phase.DOWNLOADING,Store.Phase.INSTALLING,Store.Phase.CONFIRM) &&
+                !Store.sessionPending(this@MainActivity,e.pkg)
+        fun requestUninstall(e:Entry,state:Store.UiState){
+            if(!canUninstall(e,state))return
+            runCatching{Store.uninstall(this@MainActivity,e)}
+                .onSuccess{if(selected?.pkg==e.pkg)selected=null}
+                .onFailure{
+                    val message=it.message?:"Disinstallazione non disponibile"
+                    Store.status(this@MainActivity,e.pkg,message)
+                    android.widget.Toast.makeText(this@MainActivity,message,android.widget.Toast.LENGTH_LONG).show()
+                }
+            tick++
+        }
         val actionable=updates.filter{states[it]?.phase in setOf(Store.Phase.UPDATE,Store.Phase.RESUME)&&!Store.sessionPending(this@MainActivity,it.pkg)}
         val readyCount=actionable.count{Store.hasPreparedApk(this@MainActivity,it)}
         val allReady=actionable.isNotEmpty()&&readyCount==actionable.size
@@ -270,24 +286,27 @@ class MainActivity:ComponentActivity(){
                                                 Store.Phase.CONFIRM->"Conferma";Store.Phase.RESUME->if(Store.sessionPending(this@MainActivity,e.pkg))"Continua" else "Installa";Store.Phase.UNSUPPORTED->"Non compatibile"
                                             }
                                             if(index>0)HorizontalDivider(Modifier.padding(horizontal=12.dp),color=colors.outlineVariant.copy(alpha=.55f))
-                                            Row(Modifier.fillMaxWidth().clickable{if(info!=null)openApp(e) else selected=e}.heightIn(min=70.dp).padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
-                                                val bitmap=remember(e.pkg,info?.versionName,e.icon){
-                                                    val native=if(info!=null)runCatching{packageManager.getApplicationIcon(e.pkg).toBitmap(96,96).asImageBitmap()}.getOrNull() else null
-                                                    native?:runCatching{
-                                                        if(e.icon.isBlank())null else {
-                                                            val bytes=android.util.Base64.decode(e.icon,android.util.Base64.DEFAULT)
-                                                            val opts=android.graphics.BitmapFactory.Options().apply{inJustDecodeBounds=true}
-                                                            android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size,opts)
-                                                            if(opts.outWidth !in 1..96||opts.outHeight !in 1..96)null
-                                                            else android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size)?.asImageBitmap()
-                                                        }
-                                                    }.getOrNull()
-                                                }
-                                                if(bitmap!=null)Image(bitmap,null,Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)))else Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(colors.primaryContainer),contentAlignment=Alignment.Center){Text(e.name.take(2).uppercase(),fontWeight=FontWeight.Bold,color=colors.onPrimaryContainer)}
-                                                Spacer(Modifier.width(10.dp))
-                                                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)){
-                                                    Text(e.name,style=MaterialTheme.typography.titleSmall,fontWeight=FontWeight.SemiBold,maxLines=2,overflow=TextOverflow.Ellipsis)
-                                                    Text(if(state.detail.isNotBlank())state.detail.take(140) else if(info==null)"v"+e.version+" · "+(if(e.bytes<1_000_000)"${(e.bytes+999)/1000} KB" else "${e.bytes/1_000_000} MB") else if(isUpdate&&tab==1)"v"+info.versionName+" → "+e.version else if(isUpdate)"Aggiornamento disponibile" else "v"+info.versionName,style=MaterialTheme.typography.bodySmall,color=if(isUpdate)colors.primary else colors.onSurfaceVariant,maxLines=2,overflow=TextOverflow.Ellipsis)
+                                            Row(Modifier.fillMaxWidth().heightIn(min=70.dp).padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
+                                                Row(Modifier.weight(1f).heightIn(min=48.dp).clip(RoundedCornerShape(12.dp))
+                                                    .clickable(role=Role.Button,onClickLabel="Apri scheda "+e.name){selected=e},verticalAlignment=Alignment.CenterVertically){
+                                                    val bitmap=remember(e.pkg,info?.versionName,e.icon){
+                                                        val native=if(info!=null)runCatching{packageManager.getApplicationIcon(e.pkg).toBitmap(96,96).asImageBitmap()}.getOrNull() else null
+                                                        native?:runCatching{
+                                                            if(e.icon.isBlank())null else {
+                                                                val bytes=android.util.Base64.decode(e.icon,android.util.Base64.DEFAULT)
+                                                                val opts=android.graphics.BitmapFactory.Options().apply{inJustDecodeBounds=true}
+                                                                android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size,opts)
+                                                                if(opts.outWidth !in 1..96||opts.outHeight !in 1..96)null
+                                                                else android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size)?.asImageBitmap()
+                                                            }
+                                                        }.getOrNull()
+                                                    }
+                                                    if(bitmap!=null)Image(bitmap,null,Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)))else Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(colors.primaryContainer),contentAlignment=Alignment.Center){Text(e.name.take(2).uppercase(),fontWeight=FontWeight.Bold,color=colors.onPrimaryContainer)}
+                                                    Spacer(Modifier.width(10.dp))
+                                                    Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)){
+                                                        Text(e.name,style=MaterialTheme.typography.titleSmall,fontWeight=FontWeight.SemiBold,maxLines=2,overflow=TextOverflow.Ellipsis)
+                                                        Text(if(state.detail.isNotBlank())state.detail.take(140) else if(info==null)"v"+e.version+" · "+(if(e.bytes<1_000_000)"${(e.bytes+999)/1000} KB" else "${e.bytes/1_000_000} MB") else if(isUpdate&&tab==1)"v"+info.versionName+" → "+e.version else if(isUpdate)"Aggiornamento disponibile" else "v"+info.versionName,style=MaterialTheme.typography.bodySmall,color=if(isUpdate)colors.primary else colors.onSurfaceVariant,maxLines=2,overflow=TextOverflow.Ellipsis)
+                                                    }
                                                 }
                                                 Spacer(Modifier.width(6.dp))
                                                 val perform:()->Unit={
@@ -297,9 +316,14 @@ class MainActivity:ComponentActivity(){
                                                     else if(!packageManager.canRequestPackageInstalls())authorize(listOf(e))
                                                     else{Store.request(this@MainActivity,e);tick++}
                                                 }
-                                                if(info!=null){IconButton(onClick={selected=e}){Icon(Icons.Default.MoreVert,"Opzioni "+e.name)}}
                                                 if(action=="Aggiorna"||action=="Installa"||action=="Conferma"||action=="Continua")Button(onClick=perform,enabled=Store.compatible(e),contentPadding=PaddingValues(horizontal=12.dp,vertical=8.dp)){Text(action,style=MaterialTheme.typography.labelMedium)}
                                                 else FilledTonalButton(onClick=perform,enabled=state.phase!=Store.Phase.UNSUPPORTED&&!active,contentPadding=PaddingValues(horizontal=12.dp,vertical=8.dp)){Text(action,style=MaterialTheme.typography.labelMedium)}
+                                                if(info!=null&&e.pkg!=packageName){
+                                                    IconButton(onClick={requestUninstall(e,state)},enabled=canUninstall(e,state),
+                                                        colors=IconButtonDefaults.iconButtonColors(contentColor=colors.error)){
+                                                        Icon(Icons.Default.Delete,"Disinstalla "+e.name)
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -377,7 +401,8 @@ class MainActivity:ComponentActivity(){
                     }
                 }
             }
-            selected?.let{e->
+            selected?.let{chosen->
+                val e=entries.firstOrNull{it.pkg==chosen.pkg}?:chosen
                 val current=installed[e]
                 val state=states[e]?:Store.UiState(Store.Phase.AVAILABLE)
                 val guide=AppGuides.find(e.name)
@@ -407,7 +432,15 @@ class MainActivity:ComponentActivity(){
                                         Text(it.summary,style=MaterialTheme.typography.bodyLarge,color=colors.onSurface)
                                     }
                                     if(current!=null){
-                                        Button(onClick={if(openApp(e))selected=null},modifier=Modifier.fillMaxWidth()){Text("Apri applicazione")}
+                                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                            Button(onClick={if(openApp(e))selected=null},modifier=Modifier.weight(1f)){Text("Apri applicazione")}
+                                            if(e.pkg!=packageName){
+                                                FilledTonalIconButton(onClick={requestUninstall(e,state)},enabled=canUninstall(e,state),
+                                                    colors=IconButtonDefaults.filledTonalIconButtonColors(containerColor=colors.errorContainer,contentColor=colors.onErrorContainer)){
+                                                    Icon(Icons.Default.Delete,"Disinstalla "+e.name)
+                                                }
+                                            }
+                                        }
                                     }
                                     if(state.phase in setOf(Store.Phase.UPDATE,Store.Phase.AVAILABLE,Store.Phase.CONFIRM,Store.Phase.RESUME)){
                                         FilledTonalButton(onClick={
@@ -441,13 +474,6 @@ class MainActivity:ComponentActivity(){
                                                 TextButton(onClick={startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/mdo-video/"+e.repo+"/releases")))}){Text("Vedi su GitHub")}
                                             }
                                         }
-                                    }
-                                    if(current!=null&&e.pkg!=packageName){
-                                        TextButton(onClick={runCatching{Store.uninstall(this@MainActivity,e)}.onSuccess{selected=null}.onFailure{Store.status(this@MainActivity,e.pkg,it.message?:"Disinstallazione non disponibile")};tick++},
-                                            enabled=!Store.sessionPending(this@MainActivity,e.pkg),modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.textButtonColors(contentColor=colors.error)){
-                                            Icon(Icons.Default.Delete,null);Spacer(Modifier.width(8.dp));Text("Disinstalla")
-                                        }
-                                        Text("La rimozione può cancellare i dati locali.",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
                                     }
                                 }
                             }
