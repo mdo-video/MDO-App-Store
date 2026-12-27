@@ -10,7 +10,7 @@ import android.os.Bundle
 import java.security.MessageDigest
 
 internal object Clients {
-    val packages=linkedMapOf("app.acqua" to "Acqua","com.mdovideo.rifornimento" to "Rifornimento","com.promptbox" to "Prisma","it.mdovideo.skip" to "MDO Skip")
+    val packages=linkedMapOf("app.acqua" to "Acqua","com.mdovideo.rifornimento" to "Rifornimento","com.promptbox" to "Prisma","it.mdovideo.skip" to "MDO Skip","it.inventario.magazzino_marco" to "Magazzino Marco")
     private fun prefs(c:Context)=c.getSharedPreferences("clients",Context.MODE_PRIVATE)
     fun fingerprint(c:Context,pkg:String):String?=runCatching {
         val p=c.packageManager.getPackageInfo(pkg,PackageManager.GET_SIGNING_CERTIFICATES)
@@ -20,6 +20,7 @@ internal object Clients {
     fun allowed(c:Context,pkg:String):Boolean {
         if(pkg !in packages)return false
         val current=fingerprint(c,pkg)?:return false
+        if(pkg=="it.inventario.magazzino_marco"&&current!="5fd5c16367af2c2b3ddb91abbf7b01272bc8c4dd157e54a7790ce7951d4a2808")return false
         return prefs(c).getString(pkg,null)==current
     }
     fun set(c:Context,pkg:String,allow:Boolean){
