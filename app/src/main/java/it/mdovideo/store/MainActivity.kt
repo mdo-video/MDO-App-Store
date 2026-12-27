@@ -143,7 +143,7 @@ class MainActivity:ComponentActivity(){
     @Composable private fun StoreScreen(){
         val scope=rememberCoroutineScope();val prefs=Store.prefs(this)
         var entries by remember{mutableStateOf(Store.cached(this))};var refreshing by remember{mutableStateOf(false)};var warning by remember{mutableStateOf("")}
-        var tab by rememberSaveable{mutableIntStateOf(if(intent?.action==Store.OPEN_UPDATES)1 else 0)};var theme by remember{mutableIntStateOf(prefs.getInt("theme",0))};var auto by remember{mutableStateOf(Store.auto(this))};var wifi by remember{mutableStateOf(Store.wifi(this))};var tick by remember{mutableIntStateOf(0)}
+        var tab by rememberSaveable{mutableIntStateOf(if(XiaomiSetup.supported()&&XiaomiSetup.needsRestore(prefs.getInt(XiaomiSetup.PREF,0)))2 else if(intent?.action==Store.OPEN_UPDATES)1 else 0)};var theme by remember{mutableIntStateOf(prefs.getInt("theme",0))};var auto by remember{mutableStateOf(Store.auto(this))};var wifi by remember{mutableStateOf(Store.wifi(this))};var tick by remember{mutableIntStateOf(0)}
         var silent by remember{mutableStateOf(SilentInstaller.enabled(this))}
         val shizukuRunning=remember(tick){SilentInstaller.running()}
         val shizukuAuthorized=remember(tick){SilentInstaller.authorized()}
@@ -254,6 +254,13 @@ class MainActivity:ComponentActivity(){
                             }
                         }
                         if(warning.isNotBlank())item{Text(warning,color=colors.onSurfaceVariant)}
+                        if(tab!=2&&XiaomiSetup.supported()&&XiaomiSetup.needsRestore(prefs.getInt(XiaomiSetup.PREF,0)))item(key="xiaomi-restore-reminder"){
+                            FluidEngine.Panel(Modifier.fillMaxWidth(),20.dp){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                                Text("Configurazione Xiaomi in corso",fontWeight=FontWeight.SemiBold,color=colors.error)
+                                Text("Prima di uscire, verifica di aver riattivato l'ottimizzazione di sistema.",style=MaterialTheme.typography.bodySmall)
+                                OutlinedButton(onClick={query="";tab=2},modifier=Modifier.fillMaxWidth()){Text("Riprendi configurazione")}
+                            }}
+                        }
                         if(tab==3){
                             item(key="managed-overview"){
                                 ManagedOverview(
@@ -419,7 +426,7 @@ class MainActivity:ComponentActivity(){
                                 Row(verticalAlignment=Alignment.CenterVertically){
                                     Column(Modifier.weight(1f)){
                                         Text("Installazione silenziosa",style=MaterialTheme.typography.titleLarge)
-                                        Text("Installa e aggiorna senza la finestra Android quando Shizuku è autorizzato.",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                                        Text("Usa Shizuku per installare e aggiornare. Il sistema può richiedere una conferma.",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
                                     }
                                     Switch(checked=silent,onCheckedChange={silent=it;prefs.edit().putBoolean(SilentInstaller.PREF,it).apply();if(it&&shizukuRunning)authorizeShizuku();tick++})
                                 }
@@ -469,9 +476,17 @@ class MainActivity:ComponentActivity(){
                                         Button(onClick={authorizeShizuku();tick++},modifier=Modifier.fillMaxWidth()){Text("Autorizza MDO App Store")}
                                     }
                                 }
-                                if(silent&&shizukuAuthorized)Text("Installazioni silenziose pronte. Dopo un riavvio, controlla che Shizuku sia ancora attivo.",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                                if(silent&&shizukuAuthorized)Text(if(XiaomiSetup.supported())"Se HyperOS richiede ancora conferma, segui la configurazione Xiaomi qui sotto." else "Shizuku autorizzato. Dopo un riavvio, controlla che sia ancora attivo.",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
                             }}}
-                            item{FluidEngine.Panel(Modifier.fillMaxWidth(),20.dp){Column(Modifier.padding(16.dp)){Text("Aspetto",style=MaterialTheme.typography.titleLarge);Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){listOf("Sistema","Chiaro","Scuro").forEachIndexed{i,s->FilterChip(selected=theme==i,onClick={theme=i;prefs.edit().putInt("theme",i).apply()},label={Text(s)})}}}}}
+                            if(XiaomiSetup.supported())item(key="xiaomi-setup"){FluidEngine.Panel(Modifier.fillMaxWidth(),20.dp){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+                                 XiaomiSetupPanel(
+                                     authorized=shizukuAuthorized,
+                                     silentEnabled=silent,
+                                     onTest={query="";tab=0},
+                                     onUseStandard={silent=false;prefs.edit().putBoolean(SilentInstaller.PREF,false).apply();tick++}
+                                 )
+                             }}}
+                             item{FluidEngine.Panel(Modifier.fillMaxWidth(),20.dp){Column(Modifier.padding(16.dp)){Text("Aspetto",style=MaterialTheme.typography.titleLarge);Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){listOf("Sistema","Chiaro","Scuro").forEachIndexed{i,s->FilterChip(selected=theme==i,onClick={theme=i;prefs.edit().putInt("theme",i).apply()},label={Text(s)})}}}}}
                             item{FluidEngine.Panel(Modifier.fillMaxWidth(),20.dp){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){Text("MDO App Store",style=MaterialTheme.typography.titleLarge);Text("Versione "+Store.info(this@MainActivity,packageName)?.versionName);Text("Anche lo store viene aggiornato dal catalogo, con la stessa firma. Android può richiedere conferma.",style=MaterialTheme.typography.bodySmall);OutlinedButton(onClick={refresh()},modifier=Modifier.fillMaxWidth()){Text("Cerca aggiornamenti")}}}}
                         }
                     }
