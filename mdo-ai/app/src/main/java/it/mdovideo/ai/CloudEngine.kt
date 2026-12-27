@@ -86,13 +86,13 @@ internal object CloudEngine {
         check(used<15){"Limite di 15 richieste cloud giornaliere raggiunto"}
         check(p.edit().putString("day",day).putInt("used",used+1).commit())
     }
-    private fun query(c:Context,prompt:String,limit:Int,googleToken:String?=null,history:List<ChatTurn> = emptyList(),chat:Boolean=false):String {
+    private fun query(c:Context,prompt:String,limit:Int,googleToken:String?=null,history:List<ChatTurn> = emptyList(),chat:Boolean=false,images:List<ByteArray> = emptyList()):String {
         require(prompt.isNotBlank()&&prompt.length<=12000){"Richiesta non valida"}
         if(GeminiConfiguration.source(c)==GeminiConfiguration.Source.KEY){
             require(googleToken==null)
             val key=GeminiConfiguration.personalKey(c)?:error("Chiave personale non leggibile. Riconfigura Gemini.")
             reserve(c)
-            return PersonalGemini.generate(key,prompt,limit,history,if(chat)ChatPolicy.currentInstruction() else null)
+            return PersonalGemini.generate(key,prompt,limit,history,if(chat)ChatPolicy.currentInstruction() else null,images)
         }
         val instance=app(c)
         try{authenticate(instance,googleToken)}catch(e:Exception){throw IllegalStateException("Firebase: autenticazione o App Check non riusciti. Verifica la configurazione del progetto.",e)}
@@ -111,7 +111,10 @@ internal object CloudEngine {
                             content(role="model"){text(turn.assistant)}
                         )}
                         model.startChat(history=turns).sendMessage(prompt)
-                    }else model.generateContent(prompt)
+                    }else if(images.isNotEmpty())model.generateContent(content {
+                        images.forEach{bytes->image(android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size)?:error("Foto non valida"))}
+                        text(prompt)
+                    }) else model.generateContent(prompt)
                     response.text?.takeIf{it.isNotBlank()}?:error("Risposta vuota")
                 }catch(e:Exception){throw IllegalStateException("Gemini non disponibile: verifica connessione, quota gratuita e modello.",e)}
             }
@@ -120,6 +123,10 @@ internal object CloudEngine {
     fun generateChat(c:Context,input:String,history:List<ChatTurn>):String=synchronized(operation){
         check(enabled(c)){"Gemini non attivo in MDO AI"}
         query(c,input,1400,history=ChatPolicy.bounded(history,6,8000),chat=true)
+    }
+    fun generateVision(c:Context,prompt:String,images:List<ByteArray>):String=synchronized(operation){
+        check(enabled(c)){"Gemini non attivo in MDO AI"}
+        query(c,prompt,2048,images=images)
     }
     fun generate(c:Context,prompt:String):String=synchronized(operation){
         check(enabled(c)){"Gemini non attivo in MDO AI"}

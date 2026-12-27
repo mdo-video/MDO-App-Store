@@ -46,6 +46,17 @@ internal object RouterEngine {
     fun enabled(c:Context)=configured(c)&&prefs(c).getBoolean("enabled",false)
     fun freeEnabled(c:Context)=enabled(c)&&prefs(c).getBoolean("free_chat_allowed",false)
     fun setFreeEnabled(c:Context,value:Boolean){require(!value||enabled(c));check(prefs(c).edit().putBoolean("free_chat_allowed",value).commit())}
+    fun freeAllowed(c:Context,pkg:String):Boolean {
+        val signer=Clients.fingerprint(c,pkg)?:return false
+        return Clients.allowed(c,pkg)&&prefs(c).getString("freeclient:"+pkg,null)==signer
+    }
+    fun setFreeAllowed(c:Context,pkg:String,value:Boolean){
+        require(pkg in Clients.packages)
+        val edit=prefs(c).edit()
+        if(value){require(enabled(c)&&Clients.allowed(c,pkg));edit.putString("freeclient:"+pkg,Clients.fingerprint(c,pkg))}
+        else edit.remove("freeclient:"+pkg)
+        check(edit.commit())
+    }
     fun allowed(c:Context,pkg:String):Boolean {
         val signer=Clients.fingerprint(c,pkg)?:return false
         return Clients.allowed(c,pkg)&&prefs(c).getString("client:"+pkg,null)==signer
@@ -112,7 +123,7 @@ internal object RouterEngine {
         val encrypted=encrypt(value)
         val quota=verifyKey(value)
         val edit=prefs(c).edit().putString("secret",encrypted).putBoolean("enabled",true).remove("retry_until").remove("free_chat_allowed")
-        Clients.packages.keys.forEach{edit.remove("client:"+it)}
+        Clients.packages.keys.forEach{edit.remove("client:"+it).remove("freeclient:"+it)}
         check(edit.commit()){"Impossibile salvare la configurazione."}
         quota
     }
@@ -125,17 +136,21 @@ internal object RouterEngine {
     fun disable(c:Context){check(prefs(c).edit().putBoolean("enabled",false).commit())}
     fun remove(c:Context){
         val edit=prefs(c).edit().remove("secret").putBoolean("enabled",false).remove("free_chat_allowed")
-        Clients.packages.keys.forEach{edit.remove("client:"+it)}
+        Clients.packages.keys.forEach{edit.remove("client:"+it).remove("freeclient:"+it)}
         check(edit.commit())
     }
-    private fun query(c:Context,apiKey:String,input:String,history:List<ChatTurn>,chat:Boolean,limit:Int,freeRouter:Boolean=false):Answer {
+    private fun query(c:Context,apiKey:String,input:String,history:List<ChatTurn>,chat:Boolean,limit:Int,freeRouter:Boolean=false,images:List<ByteArray> = emptyList()):Answer {
         require(input.isNotBlank()&&input.length<=12000){"Richiesta non valida"}
         reserve(c)
         val messages=JSONArray()
         fun add(role:String,content:String){messages.put(JSONObject().put("role",role).put("content",content))}
         if(chat)add("system",ChatPolicy.currentInstruction())
         ChatPolicy.bounded(history,6,8000).forEach{add("user",it.user);add("assistant",it.assistant)}
-        add("user",input)
+        if(images.isEmpty())add("user",input) else{
+            val parts=JSONArray().put(JSONObject().put("type","text").put("text",input))
+            images.forEach{bytes->parts.put(JSONObject().put("type","image_url").put("image_url",JSONObject().put("url","data:image/jpeg;base64,"+Base64.encodeToString(bytes,Base64.NO_WRAP))))}
+            messages.put(JSONObject().put("role","user").put("content",parts))
+        }
         val body=JSONObject().put("messages",messages).put("max_tokens",limit)
             .put("temperature",0.3).put("stream",false)
             .put("provider",JSONObject().put("max_price",JSONObject().put("prompt",0).put("completion",0)))
@@ -180,8 +195,9 @@ internal object RouterEngine {
         check(freeEnabled(c)){"Online gratis non autorizzato."}
         query(c,secret(c)?:error("Riconfigura la chiave OpenRouter."),input,history,true,2048,freeRouter=true)
     }
-    fun generate(c:Context,prompt:String):String=synchronized(operation){
-        check(enabled(c)){"Gemma 4 online non attivo."}
-        query(c,secret(c)?:error("Riconfigura la chiave OpenRouter."),prompt,emptyList(),false,2048).text
+    fun generateResult(c:Context,prompt:String,freeRouter:Boolean=false,images:List<ByteArray> = emptyList()):Answer=synchronized(operation){
+        check(enabled(c)){"OpenRouter non attivo."}
+        query(c,secret(c)?:error("Riconfigura la chiave OpenRouter."),prompt,emptyList(),false,2048,freeRouter,images)
     }
+    fun generate(c:Context,prompt:String):String=generateResult(c,prompt).text
 }

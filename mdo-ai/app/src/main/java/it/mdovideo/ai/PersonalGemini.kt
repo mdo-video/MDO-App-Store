@@ -8,7 +8,7 @@ import javax.net.ssl.HttpsURLConnection
 /** Optional BYOK mode, only for the owner of the entered key. No embedded or shared bearer key. */
 internal object PersonalGemini {
     private const val MODEL="gemini-3.5-flash-lite"
-    fun generate(key:String,prompt:String,limit:Int,history:List<ChatTurn> = emptyList(),instruction:String?=null):String {
+    fun generate(key:String,prompt:String,limit:Int,history:List<ChatTurn> = emptyList(),instruction:String?=null,images:List<ByteArray> = emptyList()):String {
         val endpoint=URL("https://generativelanguage.googleapis.com/v1beta/models/"+MODEL+":generateContent")
         val connection=endpoint.openConnection() as HttpsURLConnection
         try {
@@ -22,7 +22,9 @@ internal object PersonalGemini {
             fun turn(role:String,text:String)=JSONObject().put("role",role).put("parts",JSONArray().put(JSONObject().put("text",text)))
             val contents=JSONArray()
             history.forEach{item->contents.put(turn("user",item.user)).put(turn("model",item.assistant))}
-            contents.put(turn("user",prompt))
+            val requestParts=JSONArray().put(JSONObject().put("text",prompt))
+            images.forEach{requestParts.put(JSONObject().put("inlineData",JSONObject().put("mimeType","image/jpeg").put("data",android.util.Base64.encodeToString(it,android.util.Base64.NO_WRAP))))}
+            contents.put(JSONObject().put("role","user").put("parts",requestParts))
             val payload=JSONObject().put("contents",contents)
                 .put("generationConfig",JSONObject().put("maxOutputTokens",limit).put("temperature",0.2))
             if(instruction!=null)payload.put("systemInstruction",JSONObject().put("parts",JSONArray().put(JSONObject().put("text",instruction))))
