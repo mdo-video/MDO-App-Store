@@ -1,0 +1,208 @@
+{
+  "schema": 1,
+  "scope": "MDO Fluid approved launcher icon update",
+  "releases": [
+    {
+      "id": "mdo-store",
+      "repo": "MDO-App-Store",
+      "tag": "v1.0.59",
+      "prerelease": false,
+      "asset": "MDO-App-Store.apk",
+      "sha256": "4f9478eacf60bcbb1ea153f0bc7872a39c3ba1f131d338fcde79b443adcfc910",
+      "published": "2026-12-27T21:02:34Z",
+      "url": "https://github.com/mdo-video/MDO-App-Store/releases/download/v1.0.59/MDO-App-Store.apk"
+    },
+    {
+      "id": "mdo-ai",
+      "repo": "MDO-App-Store",
+      "tag": "v1.0.59",
+      "prerelease": false,
+      "asset": "MDO-AI.apk",
+      "sha256": "9c7a858e6f28941b4f888ed6099d9f8550b84c476ac133a84466ed287e42743b",
+      "published": "2026-12-27T21:02:34Z",
+      "url": "https://github.com/mdo-video/MDO-App-Store/releases/download/v1.0.59/MDO-AI.apk"
+    },
+    {
+      "id": "acqua",
+      "repo": "Acqua",
+      "tag": "v1.0.74",
+      "prerelease": false,
+      "asset": "Acqua.apk",
+      "sha256": "7b64c681ba0782c9e4b86938a60201002e2fe1b223f19ce35e410e96f61e8749",
+      "published": "2026-12-27T21:03:18Z",
+      "url": "https://github.com/mdo-video/Acqua/releases/download/v1.0.74/Acqua.apk"
+    },
+    {
+      "id": "rifornimento",
+      "repo": "Rifornimento",
+      "tag": "v1.127",
+      "prerelease": false,
+      "asset": "Rifornimento.apk",
+      "sha256": "12223b376a97276dfae06cee537c0af9d7f0afa5b6b9ebec6cf9afccdeea8638",
+      "published": "2026-12-27T21:01:43Z",
+      "url": "https://github.com/mdo-video/Rifornimento/releases/download/v1.127/Rifornimento.apk"
+    },
+    {
+      "id": "prisma",
+      "repo": "PromptBox",
+      "tag": "v153",
+      "prerelease": false,
+      "asset": "Prisma.apk",
+      "sha256": "884c4dfbc0518f00a4a96e662bc37c737564caac27bdd8e9f1d1975eaf4c36b5",
+      "published": "2026-12-27T21:04:06Z",
+      "url": "https://github.com/mdo-video/PromptBox/releases/download/v153/Prisma.apk"
+    },
+    {
+      "id": "magazzino",
+      "repo": "Magazzino-Marco-App",
+      "tag": "v1.0.22+2109",
+      "prerelease": false,
+      "asset": "Magazzino-Marco.apk",
+      "sha256": "a9f298a901f72c65a60f4d6ee4d87c91de2a8ffacd027fc77907a13e37618be9",
+      "published": "2026-12-27T21:18:14Z",
+      "url": "https://github.com/mdo-video/Magazzino-Marco-App/releases/download/v1.0.22%2B2109/Magazzino-Marco.apk"
+    },
+    {
+      "id": "intempo",
+      "repo": "MDO-Tools",
+      "tag": "jarvis-v0.2.42",
+      "prerelease": false,
+      "asset": "InTempo.apk",
+      "sha256": "f85f68ed86bad0f48139d95c9f572c3dbd95977894a29d375ccd038ffc0f1ed4",
+      "published": "2026-12-27T21:00:51Z",
+      "url": "https://github.com/mdo-video/MDO-Tools/releases/download/jarvis-v0.2.42/InTempo.apk"
+    },
+    {
+      "id": "vicino",
+      "repo": "Vicino",
+      "tag": "v2.1",
+      "prerelease": false,
+      "asset": "Vicino.apk",
+      "sha256": "70afc1992e49aa7ba7014a14c1123f935f94d339f3444777bcc6945e7ee9e6f8",
+      "published": "2026-12-27T21:00:31Z",
+      "url": "https://github.com/mdo-video/Vicino/releases/download/v2.1/Vicino.apk"
+    },
+    {
+      "id": "trading",
+      "repo": "Trading",
+      "tag": "v1.0.4",
+      "prerelease": false,
+      "asset": "Trading.apk",
+      "sha256": "95dfa2768b5b545a96b261e768d6468ad10bcd4298f58af9c9fd5d27c80d881c",
+      "published": "2026-12-27T21:13:07Z",
+      "url": "https://github.com/mdo-video/Trading/releases/download/v1.0.4/Trading.apk"
+    },
+    {
+      "id": "share",
+      "repo": "Share",
+      "tag": "v2.0.25",
+      "prerelease": false,
+      "asset": "MDOShare.apk",
+      "sha256": "2d8e79f348515e1a6d32fe19133c91a22df96d01749fe8b3b05d454aec438bd6",
+      "published": "2026-12-27T21:01:23Z",
+      "url": "https://github.com/mdo-video/Share/releases/download/v2.0.25/MDOShare.apk"
+    },
+    {
+      "id": "mdo-skip",
+      "repo": "MDO-Skip",
+      "tag": "v0.9.32",
+      "prerelease": false,
+      "asset": "MDO-Skip.apk",
+      "sha256": "25f7fa3a84480df00b10b3fb6295ca4119efcb138443fab697f2c045a689cfb4",
+      "published": "2026-12-27T21:00:41Z",
+      "url": "https://github.com/mdo-video/MDO-Skip/releases/download/v0.9.32/MDO-Skip.apk"
+    },
+    {
+      "id": "silent",
+      "repo": "Silent",
+      "tag": "b138",
+      "prerelease": false,
+      "asset": "Silent.apk",
+      "sha256": "2a8515bf167e06c46539060396edfce258b51482337b7a15f60959dcfc6de219",
+      "published": "2026-12-27T21:01:18Z",
+      "url": "https://github.com/mdo-video/Silent/releases/download/b138/Silent.apk"
+    },
+    {
+      "id": "motioncues",
+      "repo": "MotionCues",
+      "tag": "v2.9",
+      "prerelease": false,
+      "asset": "MotionCues.apk",
+      "sha256": "cf1fc72feeaa9d41d96fb3b70d5e50c7fe7d68d80fd31390e04db9599b8e3319",
+      "published": "2026-12-27T21:11:38Z",
+      "url": "https://github.com/mdo-video/MotionCues/releases/download/v2.9/MotionCues.apk"
+    },
+    {
+      "id": "doppia",
+      "repo": "Doppia",
+      "tag": "build-58",
+      "prerelease": false,
+      "asset": "Doppia.apk",
+      "sha256": "9a9d9cf4e9a42acf39d425d729b9636e3b49174af520afaff44ed4646f41902c",
+      "published": "2026-12-27T21:03:14Z",
+      "url": "https://github.com/mdo-video/Doppia/releases/download/build-58/Doppia.apk"
+    },
+    {
+      "id": "kelvinmeter",
+      "repo": "KelvinMeter",
+      "tag": "latest",
+      "prerelease": false,
+      "asset": "KelvinMeter.apk",
+      "sha256": "9070bb4a21036ef8024e31e63451e39edd8a829b7d02fd469579a229f2f3c8e0",
+      "published": "2026-11-07T21:20:56Z",
+      "url": "https://github.com/mdo-video/KelvinMeter/releases/download/latest/KelvinMeter.apk"
+    },
+    {
+      "id": "dimmer",
+      "repo": "Dimmer",
+      "tag": "v18",
+      "prerelease": false,
+      "asset": "Dimmer.apk",
+      "sha256": "9e1f5f8dc16e0c5b3f9252fd9dd1ee8ec97cbc0b75141fe47cba7740cffc8df2",
+      "published": "2026-12-27T21:00:45Z",
+      "url": "https://github.com/mdo-video/Dimmer/releases/download/v18/Dimmer.apk"
+    },
+    {
+      "id": "torchtest",
+      "repo": "TorchTest",
+      "tag": "latest",
+      "prerelease": false,
+      "asset": "TorchTest.apk",
+      "sha256": "cbbd849cf402302f0792cc51ef43be92757f63c81e53ab5a7f9bae211e7f28e0",
+      "published": "2026-11-07T20:54:47Z",
+      "url": "https://github.com/mdo-video/TorchTest/releases/download/latest/TorchTest.apk"
+    },
+    {
+      "id": "torcia",
+      "repo": "Torcia",
+      "tag": "v1.1.14",
+      "prerelease": false,
+      "asset": "Torcia.apk",
+      "sha256": "0185fe612bbd04a4ae8dfab1fd4fd819e54df4afd2800818b49d56a9839db062",
+      "published": "2026-12-27T21:04:48Z",
+      "url": "https://github.com/mdo-video/Torcia/releases/download/v1.1.14/Torcia.apk"
+    },
+    {
+      "id": "drivebridge",
+      "repo": "DriveBridge",
+      "tag": "v0.16.10-alpha01",
+      "prerelease": true,
+      "asset": "DriveBridge_0.16.10-alpha01.apk",
+      "sha256": "ad506e2b9c48417e36ef74a12992f50d0686f5b0ecfeb45f424311f28264e3de",
+      "published": "2026-12-27T21:04:20Z",
+      "url": "https://github.com/mdo-video/DriveBridge/releases/download/v0.16.10-alpha01/DriveBridge_0.16.10-alpha01.apk"
+    }
+  ],
+  "webos": {
+    "id": "booth-dediche-tv",
+    "repo": "BoothDedicheTV",
+    "buildRun": 52170666074,
+    "status": "successful IPK artifact, not Android APK"
+  },
+  "protected": [
+    "booth-camera",
+    "booth-control",
+    "booth-tablet",
+    "booth-dediche-android8"
+  ]
+}
