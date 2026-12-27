@@ -554,6 +554,14 @@ internal object Store {
             if(current!=null)require(signers(current)==setOf(e.signer)){"Firma installata cambiata"}
             if(automatic&&current==null)return
             if(prepareOnly){status(c,e.pkg,"APK verificato · pronto per installazione");announceReadyUpdate(c,e);return}
+            // A notification may start the process cold, before Shizuku's binder arrives.
+            // Wait briefly on the worker, not the UI; then use the normal fallback.
+            if(preparedUpdateOnly&&SilentInstaller.enabled(c)){
+                repeat(10){
+                    if(!SilentInstaller.available(c)&&!stopped()&&!resetting.get())Thread.sleep(150)
+                }
+                check(!stopped()&&!resetting.get()){"Aggiornamento annullato"}
+            }
             if(parent<0 && e.pkg!=ShizukuBootstrap.PKG && SilentInstaller.available(c)){
                 status(c,e.pkg,"Installazione silenziosa tramite Shizuku…")
                 try {
