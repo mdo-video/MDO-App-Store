@@ -89,6 +89,7 @@ internal fun XiaomiSetupPanel(
                 Text("Disattivare temporaneamente l'ottimizzazione di sistema può ripristinare alcuni permessi delle app. Non è garantito che funzioni su ogni versione.", style = secondary, color = colors.onSurfaceVariant)
                 Button(onClick = { begin(false) }, enabled = authorized && silentEnabled, modifier = Modifier.fillMaxWidth()) { Text("Ho capito, avvia configurazione") }
                 if (!authorized) Text("Prima completa l'autorizzazione di Shizuku.", style = secondary)
+                OutlinedButton(onClick = { go(XiaomiSetup.TEST) }, enabled = authorized && silentEnabled, modifier = Modifier.fillMaxWidth()) { Text("Già configurato · verifica") }
                 if (silentEnabled) OutlinedButton(onClick = onUseStandard, modifier = Modifier.fillMaxWidth()) { Text("Mantieni installazione standard") }
                 OutlinedButton(onClick = { begin(true) }, enabled = authorized, modifier = Modifier.fillMaxWidth()) { Text("Ripristina conferme Xiaomi") }
             }
