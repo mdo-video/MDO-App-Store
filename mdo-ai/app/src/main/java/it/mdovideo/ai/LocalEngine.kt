@@ -5,6 +5,9 @@ import android.net.Uri
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
+import com.google.ai.edge.litertlm.ConversationConfig
+import com.google.ai.edge.litertlm.Message
+import com.google.ai.edge.litertlm.SamplerConfig
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.locks.ReentrantLock
@@ -120,6 +123,35 @@ internal object LocalEngine {
         }finally{connection?.disconnect();temp.delete()}
     }
     fun delete(c:Context)=lock.withLock{staged(c).delete();File(c.filesDir,"gemma-download.part").delete();model(c).delete()}
+    /** Chat-specific tuning; linked applications keep their original one-shot interface. */
+    fun generateChat(c:Context,input:String,history:List<ChatTurn>):String{
+        require(input.isNotBlank()&&input.length<=2000){"Messaggio non valido"}
+        check(lock.tryLock()){"MDO AI è occupata: riprova"}
+        try{
+            check(ready(c)){"Importa prima il modello Gemma"}
+            val recent=ChatPolicy.bounded(history,3,(2800-input.length).coerceAtLeast(0))
+            // Gemma 3 expects alternating user/model turns, not a standalone system role.
+            val initial=recent.flatMapIndexed{index,turn->
+                listOf(
+                    Message.user(if(index==0)ChatPolicy.instruction+"\n\n"+turn.user else turn.user),
+                    Message.model(turn.assistant)
+                )
+            }
+            val question=if(initial.isEmpty())ChatPolicy.instruction+"\n\n"+input else input
+            val config=ConversationConfig(
+                initialMessages=initial,
+                samplerConfig=SamplerConfig(topK=20,topP=0.9,temperature=0.15),
+                maxOutputToken=512
+            )
+            return Engine(EngineConfig(modelPath=model(c).absolutePath,backend=Backend.CPU(),cacheDir=c.cacheDir.absolutePath)).use{engine->
+                engine.initialize()
+                engine.createConversation(config).use{conversation->
+                    ChatPolicy.cleanLocalAnswer(conversation.sendMessage(question).toString())
+                        .takeIf{it.isNotBlank()}?:error("Gemma non ha prodotto una risposta. Riprova o scegli Gemini.")
+                }
+            }
+        }finally{lock.unlock()}
+    }
     fun generate(c:Context,prompt:String):String {
         require(prompt.isNotBlank()&&prompt.length<=4000){"Richiesta vuota o troppo lunga"}
         check(lock.tryLock()){"MDO AI è occupata: riprova"}

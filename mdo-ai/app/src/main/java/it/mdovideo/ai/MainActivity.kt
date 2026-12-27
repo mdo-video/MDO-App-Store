@@ -3,20 +3,37 @@ package it.mdovideo.ai
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -25,7 +42,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity:ComponentActivity(){
-    override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);setContent{Screen()}}
+    override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);enableEdgeToEdge();setContent{Screen()}}
     @Composable private fun Screen(){
         val scope=rememberCoroutineScope()
         var ready by remember{mutableStateOf(LocalEngine.ready(this))}
@@ -52,7 +69,7 @@ class MainActivity:ComponentActivity(){
         }
         var status by remember{mutableStateOf("")}
         var progress by remember{mutableLongStateOf(0)}
-        var prompt by remember{mutableStateOf("")}
+        var prompt by rememberSaveable{mutableStateOf("")}
         var remove by remember{mutableStateOf(false)}
         var tab by rememberSaveable{mutableIntStateOf(if(callingPackage?.let{it in Clients.packages}==true)1 else 0)}
         val messages=remember{mutableStateListOf<Pair<String,String>>()}
@@ -64,7 +81,9 @@ class MainActivity:ComponentActivity(){
         var showGeminiSetup by rememberSaveable{mutableStateOf(false)}
         var cloudGoogle by remember{mutableStateOf(false)}
         var cloudEnabled by remember{mutableStateOf(CloudEngine.enabled(this))}
-        var mode by rememberSaveable{mutableStateOf(if(cloudEnabled&&!ready)"auto" else "local")}
+        val chatPrefs=remember{getSharedPreferences("chat_ui",MODE_PRIVATE)}
+        var mode by rememberSaveable{mutableStateOf(ChatPolicy.preferredMode(chatPrefs.getString("mode",null),ready,cloudEnabled))}
+        LaunchedEffect(ready,cloudEnabled){mode=ChatPolicy.preferredMode(mode,ready,cloudEnabled)}
         var activating by remember{mutableStateOf(false)}
         var cloudMessage by remember{mutableStateOf("")}
         val requestingPackage=remember{callingPackage?.takeIf{it in Clients.packages}}
@@ -82,16 +101,78 @@ class MainActivity:ComponentActivity(){
                 }
             }
         }
-        val colors=if(isSystemInDarkTheme())darkColorScheme(primary=Color(0xFFA8ECDC),onPrimary=Color(0xFF123B36),background=Color(0xFF101B19),surface=Color(0xFF101B19),surfaceContainer=Color(0xFF1E2C29),surfaceContainerHigh=Color(0xFF243631),surfaceContainerHighest=Color(0xFF29413C),secondaryContainer=Color(0xFF29413C),onSecondaryContainer=Color(0xFFD8EDE6),outlineVariant=Color(0xFF344C46))else lightColorScheme(primary=Color(0xFF176B58),background=Color(0xFFF4F9F6),surface=Color(0xFFF4F9F6),surfaceContainer=Color(0xFFE7F0EB),surfaceContainerHigh=Color(0xFFE1ECE5),surfaceContainerHighest=Color(0xFFDDECE4),secondaryContainer=Color(0xFFDDECE4),onSecondaryContainer=Color(0xFF234139),outlineVariant=Color(0xFFC5D5CD))
+        val colors=if(isSystemInDarkTheme())darkColorScheme(primary=Color(0xFFA8ECDC),onPrimary=Color(0xFF123B36),primaryContainer=Color(0xFF17483F),onPrimaryContainer=Color(0xFFB9F5DD),background=Color(0xFF101B19),surface=Color(0xFF101B19),surfaceContainer=Color(0xFF1E2C29),surfaceContainerHigh=Color(0xFF243631),surfaceContainerHighest=Color(0xFF29413C),secondaryContainer=Color(0xFF29413C),onSecondaryContainer=Color(0xFFD8EDE6),outlineVariant=Color(0xFF344C46))else lightColorScheme(primary=Color(0xFF176B58),onPrimary=Color.White,primaryContainer=Color(0xFFD4F7E9),onPrimaryContainer=Color(0xFF153D34),background=Color(0xFFF4F9F6),surface=Color(0xFFF4F9F6),surfaceContainer=Color(0xFFE7F0EB),surfaceContainerHigh=Color(0xFFE1ECE5),surfaceContainerHighest=Color(0xFFDDECE4),secondaryContainer=Color(0xFFDDECE4),onSecondaryContainer=Color(0xFF234139),outlineVariant=Color(0xFFC5D5CD))
+        val keyboardOpen=WindowInsets.ime.getBottom(LocalDensity.current)>0
+        val focus=LocalFocusManager.current
+        val canSend=!occupied&&!activating&&prompt.isNotBlank()&&(if(mode=="local")ready else cloudEnabled)
+        fun selectMode(next:String){
+            if(occupied||mode==next)return
+            // Switching engines starts a new chat. Private offline history is never sent to Google.
+            messages.clear();status="";mode=next
+            chatPrefs.edit().putString("mode",next).apply()
+        }
+        fun submit(){
+            val input=prompt.trim()
+            if(!canSend||input.isEmpty()||busy)return
+            val history=ChatPolicy.completed(messages.toList())
+            val selectedMode=mode
+            val allowCloudAtSend=cloudEnabled
+            prompt="";status="";messages.add("Tu" to input);busy=true
+            focus.clearFocus()
+            scope.launch{
+                val answer=withContext(Dispatchers.IO){
+                    runCatching{SharedInference.generateChat(this@MainActivity,input,history,selectedMode,allowCloudAtSend)}
+                }
+                answer.onSuccess{
+                    messages.add(it.engine to it.text)
+                    if(it.fallback)status="Gemini non disponibile o quota esaurita: risposta generata da Gemma offline."
+                }.onFailure{
+                    // Leave a recoverable draft instead of a dead-end user turn.
+                    if(messages.lastOrNull()==("Tu" to input))messages.removeAt(messages.lastIndex)
+                    if(prompt.isBlank())prompt=input
+                    status=it.message?:"Risposta non disponibile. Riprova."
+                }
+                busy=false
+            }
+        }
         MaterialTheme(colorScheme=colors){
-            Scaffold(containerColor=colors.background,bottomBar={Surface(modifier=Modifier.navigationBarsPadding().padding(horizontal=14.dp,vertical=8.dp),shape=RoundedCornerShape(26.dp),color=colors.surfaceContainer,border=androidx.compose.foundation.BorderStroke(1.dp,colors.outlineVariant)){NavigationBar(containerColor=Color.Transparent,windowInsets=WindowInsets(0,0,0,0)){
-                NavigationBarItem(tab==0,{tab=0},{Text("✦")},label={Text("Chat")})
-                NavigationBarItem(tab==1,{tab=1},{Text("⚙")},label={Text("Modello")})
-            }}}){insets->
-                Box(Modifier.fillMaxSize().padding(insets),contentAlignment=Alignment.TopCenter){
-                    Column(Modifier.widthIn(max=760.dp).fillMaxHeight().fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-                        Text("MDO AI",style=MaterialTheme.typography.headlineLarge,fontWeight=FontWeight.Bold)
-                        Text(if(cloudEnabled)"Gemma 3 · Gemini online" else if(ready)"Gemma 3 1B · Locale · Offline" else "Gemma 3 1B · Modello da scaricare",color=colors.onSurfaceVariant)
+            Scaffold(
+                modifier=Modifier.fillMaxSize().imePadding(),
+                containerColor=colors.background,
+                contentWindowInsets=WindowInsets.safeDrawing,
+                bottomBar={
+                    if(!keyboardOpen)Surface(modifier=Modifier.navigationBarsPadding().padding(horizontal=14.dp,vertical=8.dp),
+                        shape=RoundedCornerShape(26.dp),color=colors.surfaceContainer,
+                        border=androidx.compose.foundation.BorderStroke(1.dp,colors.outlineVariant)){
+                        NavigationBar(containerColor=Color.Transparent,windowInsets=WindowInsets(0,0,0,0)){
+                            val navColors=NavigationBarItemDefaults.colors(indicatorColor=colors.primaryContainer,selectedIconColor=colors.onPrimaryContainer,selectedTextColor=colors.primary,unselectedIconColor=colors.onSurfaceVariant,unselectedTextColor=colors.onSurfaceVariant)
+                            NavigationBarItem(selected=tab==0,onClick={tab=0;status=""},icon={Icon(Icons.Default.Star,null)},label={Text("Chat")},colors=navColors)
+                            NavigationBarItem(selected=tab==1,onClick={tab=1;focus.clearFocus()},icon={Icon(Icons.Default.Settings,null)},label={Text("Modello")},colors=navColors)
+                        }
+                    }
+                }
+            ){insets->
+                Box(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets),contentAlignment=Alignment.TopCenter){
+                    Column(Modifier.widthIn(max=760.dp).fillMaxHeight().fillMaxWidth().padding(horizontal=16.dp,vertical=8.dp),
+                        verticalArrangement=Arrangement.spacedBy(if(keyboardOpen)6.dp else 12.dp)){
+                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                            Image(painterResource(R.drawable.ai_icon),null,Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)))
+                            Column(Modifier.weight(1f)){
+                                Text(if(tab==1)"Modelli AI" else "MDO AI",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+                                if(!keyboardOpen)Text(when{
+                                    tab==1->"Configurazione e app collegate"
+                                    mode=="cloud"&&cloudEnabled->"Gemini · online"
+                                    mode=="auto"&&cloudEnabled->if(ready)"Auto · Gemini con alternativa locale" else "Auto · Gemini online"
+                                    ready->"Gemma 3 1B · offline"
+                                    else->"Configura un modello"
+                                },style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                            }
+                            if(tab==0)FilledTonalIconButton(onClick={messages.clear();prompt="";status="";focus.clearFocus()},
+                                enabled=!occupied&&(messages.isNotEmpty()||prompt.isNotBlank()),
+                                colors=IconButtonDefaults.filledTonalIconButtonColors(containerColor=colors.surfaceContainer,contentColor=colors.primary)){
+                                Icon(Icons.Default.Add,"Nuova conversazione")
+                            }
+                        }
                         if(tab==1||(!ready&&!cloudEnabled)){
                             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)){
                             Card(shape=RoundedCornerShape(24.dp),colors=CardDefaults.cardColors(containerColor=colors.surfaceContainer),border=androidx.compose.foundation.BorderStroke(1.dp,colors.outlineVariant)){Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(9.dp)){
@@ -129,7 +210,7 @@ class MainActivity:ComponentActivity(){
                                 Text(if(!configured)"Configura Gemini qui in MDO AI. Gemma rimane disponibile offline." else "Le richieste Gemini vengono elaborate da Google. Gemma rimane indipendente e offline.",style=MaterialTheme.typography.bodyMedium,color=colors.onSurfaceVariant)
                                 Button(onClick={
                                     if(!configured)showGeminiSetup=true
-                                    else if(cloudEnabled){CloudEngine.setEnabled(this@MainActivity,false);cloudEnabled=false;mode="local";cloudMessage=""}
+                                    else if(cloudEnabled){CloudEngine.setEnabled(this@MainActivity,false);cloudEnabled=false;mode="local";messages.clear();status="";cloudMessage=""}
                                     else{cloudGoogle=false;cloudConsent=true}
                                 },enabled=!occupied&&!activating,modifier=Modifier.fillMaxWidth()){Text(if(!configured)"Configura Gemini" else if(cloudEnabled)"Disattiva Gemini" else "Attiva Gemini")}
                                 if(configured)TextButton(onClick={showGeminiSetup=true},enabled=!occupied&&!activating,modifier=Modifier.fillMaxWidth()){Text("Configurazione Gemini")}
@@ -154,29 +235,70 @@ class MainActivity:ComponentActivity(){
                             }}
                             }
                         }else{
-                            if(cloudEnabled)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                                FilterChip(selected=mode=="local",onClick={mode="local";messages.clear()},label={Text("Offline")},enabled=!busy&&ready)
-                                FilterChip(selected=mode=="cloud",onClick={mode="cloud";messages.clear()},label={Text("Gemini")},enabled=!busy)
-                                FilterChip(selected=mode=="auto",onClick={mode="auto";messages.clear()},label={Text("Auto")},enabled=!busy)
-                            }
-                            LazyColumn(Modifier.weight(1f).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)){
-                                if(messages.isEmpty())item{Text(if(mode!="local")"Scrivi una domanda. In modalità Gemini o Auto, il messaggio può essere elaborato da Google." else "Scrivi una domanda. L’elaborazione avviene sul dispositivo.")}
-                                items(messages){(who,text)->Card(shape=RoundedCornerShape(20.dp)){Column(Modifier.fillMaxWidth().padding(12.dp)){Text(who,fontWeight=FontWeight.SemiBold);Text(text)}}}
-                            }
-                            if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
-                            if(status.isNotBlank())Text(status,style=MaterialTheme.typography.bodySmall)
-                            OutlinedTextField(value=prompt,onValueChange={if(it.length<=2000)prompt=it},modifier=Modifier.fillMaxWidth(),label={Text("Messaggio")},maxLines=4,enabled=!busy)
-                            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                                OutlinedButton(onClick={messages.clear();status=""},enabled=!busy){Text("Nuova")}
-                                Button(onClick={
-                                    val input=prompt.trim();prompt="";messages.add("Tu" to input);busy=true;status=""
-                                    val history=messages.takeLast(6).joinToString("\n"){it.first+": "+it.second}.takeLast(3500)
-                                    scope.launch{
-                                        val selectedMode=mode
-                                        val answer=withContext(Dispatchers.IO){runCatching{SharedInference.generate(this@MainActivity,"Rispondi in italiano in modo conciso.\n"+history,selectedMode,cloudEnabled)}}
-                                        answer.onSuccess{messages.add(it.engine to it.text)}.onFailure{status=it.message?:"Errore modello"};busy=false
+                            if(cloudEnabled&&!keyboardOpen){
+                                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                    listOf("auto" to "Auto","cloud" to "Gemini","local" to "Gemma offline").forEach{(value,label)->
+                                        FilterChip(selected=mode==value,onClick={selectMode(value)},label={Text(label)},enabled=!occupied&&(value!="local"||ready),
+                                            shape=RoundedCornerShape(24.dp),colors=FilterChipDefaults.filterChipColors(selectedContainerColor=colors.primaryContainer,selectedLabelColor=colors.onPrimaryContainer))
                                     }
-                                },enabled=!occupied&&prompt.isNotBlank()&&(if(mode=="local")ready else cloudEnabled),modifier=Modifier.weight(1f)){Text("Invia")}
+                                }
+                            }
+                            val chatScroll=rememberLazyListState()
+                            LaunchedEffect(messages.size,busy,keyboardOpen){
+                                if(messages.isNotEmpty())chatScroll.animateScrollToItem(if(busy)messages.size else messages.lastIndex)
+                            }
+                            LazyColumn(Modifier.weight(1f).fillMaxWidth(),state=chatScroll,contentPadding=PaddingValues(vertical=10.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){
+                                if(messages.isEmpty()&&!busy)item{
+                                    Column(Modifier.fillParentMaxHeight().fillMaxWidth().padding(horizontal=12.dp,vertical=12.dp),
+                                        verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally){
+                                        if(!keyboardOpen){
+                                            Image(painterResource(R.drawable.ai_icon),null,Modifier.size(64.dp).clip(RoundedCornerShape(19.dp)))
+                                            Spacer(Modifier.height(16.dp))
+                                        }
+                                        Text("Come posso aiutarti?",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.SemiBold,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
+                                        Spacer(Modifier.height(8.dp))
+                                        Text(when(mode){
+                                            "cloud"->"Gemini elabora le domande online."
+                                            "auto"->if(ready)"Gemini online, con Gemma offline se disponibile." else "Gemini elabora le domande online."
+                                            else->"Gemma 1B lavora sul dispositivo. È un modello leggero e può sbagliare."
+                                        },style=MaterialTheme.typography.bodyMedium,color=colors.onSurfaceVariant,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
+                                    }
+                                }
+                                items(messages){(who,message)->ChatMessage(who,message)}
+                                if(busy)item{
+                                    Row(Modifier.fillMaxWidth().padding(horizontal=4.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                                        CircularProgressIndicator(modifier=Modifier.size(20.dp),strokeWidth=2.dp)
+                                        Text("Sto preparando la risposta…",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                            if(status.isNotBlank()){
+                                Surface(shape=RoundedCornerShape(14.dp),color=colors.surfaceContainer){
+                                    Text(status,modifier=Modifier.fillMaxWidth().padding(10.dp),style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                                }
+                            }
+                            Surface(Modifier.fillMaxWidth(),shape=RoundedCornerShape(26.dp),color=colors.surfaceContainer,
+                                border=androidx.compose.foundation.BorderStroke(1.dp,colors.outlineVariant)){
+                                Row(Modifier.fillMaxWidth().padding(start=4.dp,end=6.dp,top=3.dp,bottom=3.dp),verticalAlignment=Alignment.CenterVertically){
+                                    TextField(
+                                        value=prompt,onValueChange={if(it.length<=2000)prompt=it},
+                                        modifier=Modifier.weight(1f).onPreviewKeyEvent{event->
+                                            if(event.key==Key.Enter&&event.type==KeyEventType.KeyDown&&!event.isShiftPressed){if(canSend)submit();canSend}else false
+                                        },
+                                        placeholder={Text("Scrivi un messaggio")},
+                                        enabled=!occupied, minLines=1,maxLines=4,
+                                        keyboardOptions=KeyboardOptions(capitalization=KeyboardCapitalization.Sentences,imeAction=ImeAction.Send),
+                                        keyboardActions=KeyboardActions(onSend={submit()}),
+                                        colors=TextFieldDefaults.colors(
+                                            focusedContainerColor=Color.Transparent,unfocusedContainerColor=Color.Transparent,disabledContainerColor=Color.Transparent,
+                                            focusedIndicatorColor=Color.Transparent,unfocusedIndicatorColor=Color.Transparent,disabledIndicatorColor=Color.Transparent
+                                        )
+                                    )
+                                    FilledIconButton(onClick={submit()},enabled=canSend,modifier=Modifier.size(44.dp),
+                                        colors=IconButtonDefaults.filledIconButtonColors(containerColor=colors.primary,contentColor=colors.onPrimary)){
+                                        Icon(Icons.Default.Send,"Invia messaggio",modifier=Modifier.size(21.dp))
+                                    }
+                                }
                             }
                         }
                     }
@@ -239,7 +361,7 @@ class MainActivity:ComponentActivity(){
                             withContext(Dispatchers.IO){CloudEngine.activate(this@MainActivity,token)}
                         }
                         activating=false;cloudEnabled=CloudEngine.enabled(this@MainActivity)
-                        if(result.isSuccess&&cloudEnabled){mode="auto";cloudMessage="Gemini attivo · verifica riuscita"}
+                        if(result.isSuccess&&cloudEnabled){mode="auto";chatPrefs.edit().putString("mode","auto").apply();messages.clear();status="";cloudMessage="Gemini attivo · verifica riuscita"}
                         else cloudMessage=if(!accountSelected)"Accesso Google non completato." else "Verifica non riuscita. Controlla configurazione, connessione e quota gratuita."
                     }
                 }){Text(if(cloudGoogle)"Continua con Google" else "Verifica e attiva")}},
@@ -247,6 +369,28 @@ class MainActivity:ComponentActivity(){
             )
             if(askClient&&requestingPackage!=null)AlertDialog(onDismissRequest={askClient=false},title={Text("Collega "+Clients.packages[requestingPackage])},text={Text("Autorizzi questa app a usare MDO AI? Gemma lavora sul dispositivo. L’accesso a Gemini può essere autorizzato separatamente nella scheda Modello.")},confirmButton={TextButton(onClick={runCatching{Clients.set(this@MainActivity,requestingPackage,true)}.onSuccess{grants[requestingPackage]=true;setResult(RESULT_OK)};askClient=false;tab=1;if(ready)finish()}){Text("Consenti")}},dismissButton={TextButton(onClick={askClient=false;setResult(RESULT_CANCELED);finish()}){Text("Non ora")}})
             if(remove)AlertDialog(onDismissRequest={remove=false},title={Text("Rimuovere il modello?")},text={Text("Libera circa 584 MB. Potrai importarlo di nuovo.")},confirmButton={TextButton(onClick={remove=false;ModelDownload.reset();busy=true;scope.launch{val result=withContext(Dispatchers.IO){runCatching{LocalEngine.delete(this@MainActivity)}};ready=LocalEngine.ready(this@MainActivity);busy=false;messages.clear();status=result.fold({if(ready)"Impossibile rimuovere il modello" else "Modello rimosso"},{it.message.orEmpty()})}}){Text("Rimuovi")}},dismissButton={TextButton(onClick={remove=false}){Text("Annulla")}})
+        }
+    }
+}
+
+/** Distinct user and assistant messages; the engine is visible on each answer. */
+@Composable private fun ChatMessage(who:String,message:String){
+    val colors=MaterialTheme.colorScheme
+    if(who=="Tu"){
+        BoxWithConstraints(Modifier.fillMaxWidth()){
+            Surface(Modifier.align(Alignment.CenterEnd).widthIn(max=maxWidth*0.86f),
+                shape=RoundedCornerShape(topStart=22.dp,topEnd=22.dp,bottomStart=22.dp,bottomEnd=6.dp),
+                color=colors.primaryContainer,contentColor=colors.onPrimaryContainer){
+                SelectionContainer{Text(message,Modifier.padding(horizontal=15.dp,vertical=11.dp),style=MaterialTheme.typography.bodyLarge)}
+            }
+        }
+    }else{
+        Column(Modifier.fillMaxWidth().padding(end=8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                Image(painterResource(R.drawable.ai_icon),null,Modifier.size(25.dp).clip(RoundedCornerShape(8.dp)))
+                Text(if(who=="Gemma")"Gemma · offline" else "Gemini · online",style=MaterialTheme.typography.labelMedium,fontWeight=FontWeight.SemiBold,color=colors.primary)
+            }
+            SelectionContainer{Text(message,Modifier.padding(start=2.dp),style=MaterialTheme.typography.bodyLarge,color=colors.onSurface)}
         }
     }
 }

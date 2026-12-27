@@ -48,6 +48,10 @@ jobs:
         run: |
           kotlinc app/src/main/java/it/mdovideo/store/LiveReleasePolicy.kt tests/LiveReleaseChecks.kt -include-runtime -d "$RUNNER_TEMP/live-release-checks.jar"
           java -jar "$RUNNER_TEMP/live-release-checks.jar"
+      - name: Chat history and engine selection checks
+        run: |
+          kotlinc mdo-ai/app/src/main/java/it/mdovideo/ai/ChatPolicy.kt tests/ChatChecks.kt -include-runtime -d "$RUNNER_TEMP/chat-checks.jar"
+          java -jar "$RUNNER_TEMP/chat-checks.jar"
       - name: Verifica APK ufficiale Shizuku
         run: python3 tests/verify_shizuku.py
       - name: Compila e firma
