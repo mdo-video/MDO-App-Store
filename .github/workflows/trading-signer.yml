@@ -1,3 +1,4 @@
+# Launcher-only updates follow the same immutable-build and original-certificate checks.
 name: Trading central signing
 on:
   push:
