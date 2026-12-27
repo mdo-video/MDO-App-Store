@@ -138,5 +138,14 @@
     },
     "package": "it.mdovideo.jarvis.store",
     "signer": "32bab2318caf5dfec3c92ce5d8ce23b7321c88fd78fd69f0eca844d738866d7b"
+  },
+  {
+    "repo": "Magazzino-Marco-App",
+    "name": "Magazzino Marco",
+    "assets": {
+      "Magazzino-Marco.apk": "Magazzino Marco"
+    },
+    "package": "it.inventario.magazzino_marco",
+    "signer": "5fd5c16367af2c2b3ddb91abbf7b01272bc8c4dd157e54a7790ce7951d4a2808"
   }
 ]
