@@ -115,6 +115,21 @@ internal object Store {
         if(runCatching{nm.notify("available:"+e.pkg,1,notification)}.isSuccess)
             prefs(c).edit().putLong("ready_update:"+e.pkg,e.code).putInt("ready_route:"+e.pkg,READY_ROUTE).apply()
     }
+    fun notifyReadyFailure(c:Context,pkg:String,version:Long){
+        if(prefs(c).getLong("ready_update:"+pkg,0)!=version||!notificationsAllowed(c))return
+        runCatching{
+            notifyChannel(c)
+            val name=cached(c).firstOrNull{it.pkg==pkg}?.name?:pkg
+            val intent=Intent(c,MainActivity::class.java).setAction(OPEN_UPDATES).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            val open=PendingIntent.getActivity(c,pkg.hashCode(),intent,PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            c.getSystemService(NotificationManager::class.java).notify("available:"+pkg,1,
+                Notification.Builder(c,AVAILABLE_CHANNEL).setSmallIcon(R.drawable.store_icon)
+                    .setContentTitle(name+" · aggiornamento da riprendere")
+                    .setContentText("Apri lo Store per verificare e riprovare")
+                    .setContentIntent(open).setAutoCancel(false)
+                    .addAction(android.R.drawable.stat_sys_download_done,"Apri Store",open).build())
+        }
+    }
     private fun announceAvailableUpdates(c:Context,previous:List<Entry>,entries:List<Entry>){
         notifyChannel(c)
         val p=prefs(c)
@@ -604,9 +619,9 @@ internal object Store {
 class ManualWorker(c:Context,p:WorkerParameters):Worker(c,p){override fun doWork():Result{
     val c=applicationContext
     val pkg=inputData.getString("pkg")?:return Result.failure()
+    val expectedVersion=inputData.getLong("ready_version",-1)
+    val preparedOnly=expectedVersion>0
     return try{
-        val expectedVersion=inputData.getLong("ready_version",-1)
-        val preparedOnly=expectedVersion>0
         if(preparedOnly&&Store.info(c,pkg)?.let{Store.code(it)>=expectedVersion}==true)return Result.success()
         val entry=if(preparedOnly) {
             Store.readyNotificationEntry(c,pkg,expectedVersion,inputData.getString("ready_sha").orEmpty())
@@ -616,7 +631,11 @@ class ManualWorker(c:Context,p:WorkerParameters):Worker(c,p){override fun doWork
         if(Store.sessionPending(c,pkg))return Result.success()
         if(!Store.submit(c,entry,false,preparedUpdateOnly=preparedOnly){isStopped})return if(Store.waitingForAndroid(c,pkg,runAttemptCount))Result.retry() else Result.success()
         Result.success()
-    }catch(e:Exception){Store.status(c,pkg,"Installazione non riuscita: "+(e.message?:"errore"));Result.failure()}
+    }catch(e:Exception){
+        Store.status(c,pkg,"Installazione non riuscita: "+(e.message?:"errore"))
+        if(preparedOnly)Store.notifyReadyFailure(c,pkg,expectedVersion)
+        Result.failure()
+    }
 }}
 class BatchWorker(c:Context,p:WorkerParameters):Worker(c,p){override fun doWork():Result{
     val c=applicationContext
