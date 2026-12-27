@@ -20,6 +20,9 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -140,11 +143,11 @@ class MainActivity:ComponentActivity(){
     @Composable private fun StoreScreen(){
         val scope=rememberCoroutineScope();val prefs=Store.prefs(this)
         var entries by remember{mutableStateOf(Store.cached(this))};var refreshing by remember{mutableStateOf(false)};var warning by remember{mutableStateOf("")}
-        var tab by remember{mutableIntStateOf(if(intent?.action==Store.OPEN_UPDATES)1 else 0)};var theme by remember{mutableIntStateOf(prefs.getInt("theme",0))};var auto by remember{mutableStateOf(Store.auto(this))};var wifi by remember{mutableStateOf(Store.wifi(this))};var tick by remember{mutableIntStateOf(0)}
+        var tab by rememberSaveable{mutableIntStateOf(if(intent?.action==Store.OPEN_UPDATES)1 else 0)};var theme by remember{mutableIntStateOf(prefs.getInt("theme",0))};var auto by remember{mutableStateOf(Store.auto(this))};var wifi by remember{mutableStateOf(Store.wifi(this))};var tick by remember{mutableIntStateOf(0)}
         var silent by remember{mutableStateOf(SilentInstaller.enabled(this))}
         val shizukuRunning=remember(tick){SilentInstaller.running()}
         val shizukuAuthorized=remember(tick){SilentInstaller.authorized()}
-        var query by remember{mutableStateOf("")};var selected by remember{mutableStateOf<Entry?>(null)};var filter by remember{mutableIntStateOf(0)}
+        var query by rememberSaveable{mutableStateOf("")};var selected by remember{mutableStateOf<Entry?>(null)};var category by rememberSaveable{mutableStateOf("Tutte")}
         fun refresh(forceLive:Boolean=true){if(refreshing)return;refreshing=true;warning="";scope.launch{val result=withContext(Dispatchers.IO){runCatching{Store.refresh(this@MainActivity,forceLive)}};result.onSuccess{entries=it;Store.checkNow(this@MainActivity)}.onFailure{warning=if(entries.isEmpty())"Catalogo non disponibile. Serve la prima pubblicazione." else "Mostro l'ultima copia salvata."};refreshing=false;tick++}}
         var queued by remember{mutableStateOf(emptySet<String>())}
         var recovering by remember{mutableStateOf(false)}
@@ -202,24 +205,26 @@ class MainActivity:ComponentActivity(){
         }
         val dark=theme==2||(theme==0&&isSystemInDarkTheme())
         val colors=if(dark)darkColorScheme(primary=Color(0xFFA8ECDC),onPrimary=Color(0xFF123B36),primaryContainer=Color(0xFF17483F),onPrimaryContainer=Color(0xFFB9F5DD),secondaryContainer=Color(0xFF29413C),onSecondaryContainer=Color(0xFFD8EDE6),background=Color(0xFF101B19),surface=Color(0xFF101B19),surfaceContainer=Color(0xFF1E2C29),outlineVariant=Color(0xFF344C46)) else lightColorScheme(primary=Color(0xFF176B58),onPrimary=Color.White,primaryContainer=Color(0xFFD4F7E9),onPrimaryContainer=Color(0xFF153D34),secondaryContainer=Color(0xFFDDECE4),onSecondaryContainer=Color(0xFF234139),background=Color(0xFFF4F9F6),surface=Color(0xFFF4F9F6),surfaceContainer=Color(0xFFE7F0EB),outlineVariant=Color(0xFFC5D5CD))
-        val filtered=remember(entries,query){
+        val filtered=remember(entries,query,category,tab){
             val words=query.trim().split(' ').filter{it.isNotBlank()}
             entries.filter{entry->
                 val guide=AppGuides.find(entry.name)
-                words.all{word->entry.name.contains(word,true)||entry.repo.contains(word,true)||guide?.matches(word)==true}
+                (tab!=0 || category=="Tutte" || catalogCategory(entry.name)==category) && words.all{word->entry.name.contains(word,true)||entry.repo.contains(word,true)||catalogCategory(entry.name).contains(word,true)||guide?.matches(word)==true}
             }
         }
+        val featured=remember(entries){listOf("MotionCues","Prisma","Doppia","Rifornimento","InTempo").mapNotNull{n->entries.firstOrNull{it.name.equals(n,true)}}.take(5)}
         MaterialTheme(colorScheme=colors){
             Scaffold(containerColor=colors.background,bottomBar={
                 Box(Modifier.navigationBarsPadding().padding(horizontal=14.dp,vertical=8.dp)){
                     FluidEngine.Panel(Modifier.fillMaxWidth(),26.dp){
                         NavigationBar(containerColor=Color.Transparent,windowInsets=WindowInsets(0,0,0,0)){
-                            listOf("Store","Aggiornamenti","Opzioni").forEachIndexed{i,label->
-                                NavigationBarItem(selected=tab==i,onClick={tab=i},icon={when(i){
+                            listOf(0 to "Esplora",3 to "Le mie app",1 to "Aggiorna",2 to "Opzioni").forEach{(i,label)->
+                                NavigationBarItem(selected=tab==i,onClick={if(tab!=i){query="";tab=i}},icon={when(i){
                                     0->Icon(Icons.Default.Home,null)
+                                    3->Icon(Icons.Default.List,null)
                                     1->BadgedBox(badge={if(updates.isNotEmpty())Badge{Text(updates.size.toString())}}){Icon(Icons.Default.Refresh,null)}
                                     else->Icon(Icons.Default.Settings,null)
-                                }},label={Text(label)},colors=NavigationBarItemDefaults.colors(indicatorColor=colors.primaryContainer,selectedIconColor=colors.onPrimaryContainer,selectedTextColor=colors.primary,unselectedIconColor=colors.onSurfaceVariant,unselectedTextColor=colors.onSurfaceVariant))
+                                }},label={Text(label,style=MaterialTheme.typography.labelSmall,maxLines=1)},colors=NavigationBarItemDefaults.colors(indicatorColor=colors.primaryContainer,selectedIconColor=colors.onPrimaryContainer,selectedTextColor=colors.primary,unselectedIconColor=colors.onSurfaceVariant,unselectedTextColor=colors.onSurfaceVariant))
                             }
                         }
                     }
@@ -227,25 +232,63 @@ class MainActivity:ComponentActivity(){
             }){pad->
                 Box(Modifier.fillMaxSize().padding(pad),contentAlignment=Alignment.TopCenter){
                     PullToRefreshBox(isRefreshing=refreshing,onRefresh={refresh(true)},modifier=Modifier.widthIn(max=820.dp).fillMaxSize()){
-                    LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(horizontal=16.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
-                        item{Row(verticalAlignment=Alignment.CenterVertically){Image(painterResource(R.drawable.store_icon),null,Modifier.size(54.dp).clip(RoundedCornerShape(16.dp)));Spacer(Modifier.width(12.dp));Column(Modifier.weight(1f)){Text("MDO App Store",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold);Text("Il tuo ecosistema digitale",style=MaterialTheme.typography.bodyMedium,color=colors.onSurfaceVariant)};IconButton(onClick={refresh()},enabled=!refreshing){Icon(Icons.Default.Refresh,"Aggiorna catalogo")}}}
+                    val listState=key(tab){rememberLazyListState()}
+                    LazyColumn(Modifier.fillMaxSize(),state=listState,contentPadding=PaddingValues(horizontal=18.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+                        item{
+                            Row(verticalAlignment=Alignment.CenterVertically){
+                                Image(painterResource(R.drawable.store_icon),null,Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)))
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)){
+                                    Text(when(tab){0->"MDO App Store";3->"Le mie app";1->"Aggiornamenti";else->"Opzioni"},style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
+                                    Text(when(tab){0->"${entries.size} applicazioni";3->"${installed.values.count{it!=null}} installate";1->if(updates.isEmpty())"Tutto aggiornato" else "${updates.size} disponibili";else->"Preferenze dello store"},style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                                }
+                                IconButton(onClick={refresh()},enabled=!refreshing){Icon(Icons.Default.Refresh,"Aggiorna catalogo")}
+                            }
+                        }
                         if(warning.isNotBlank())item{Text(warning,color=colors.onSurfaceVariant)}
                         if(tab!=2){
-                            if(tab==0){
-                                item{FluidEngine.Panel(Modifier.fillMaxWidth(),20.dp,true){
-                                    Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically){
-                                        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)){
-                                            Text(if(refreshing)"Controllo aggiornamenti…" else if(entries.isEmpty())"Catalogo in attesa" else if(updates.isEmpty())"Tutto aggiornato" else if(updates.size==1)"1 aggiornamento disponibile" else "${updates.size} aggiornamenti",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
-                                            Text(if(auto)"Download automatici attivi" else "Download automatici disattivati",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                            if(tab==0||tab==3){
+                                item{
+                                    OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),
+                                        placeholder={Text(if(tab==0)"Cerca app o funzionalità" else "Cerca nelle tue app")},
+                                        leadingIcon={Icon(Icons.Default.Search,null)},singleLine=true,
+                                        shape=RoundedCornerShape(26.dp),
+                                        colors=OutlinedTextFieldDefaults.colors(unfocusedContainerColor=colors.surfaceContainer,focusedContainerColor=colors.surfaceContainer,unfocusedBorderColor=Color.Transparent),
+                                        trailingIcon={if(query.isNotBlank())IconButton(onClick={query=""}){Icon(Icons.Default.Close,"Cancella ricerca")}})
+                                }
+                                if(tab==0){
+                                    item{
+                                        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                            (listOf("Tutte")+catalogCategories).forEach{label->
+                                                FilterChip(selected=category==label,onClick={category=label},label={Text(label)},shape=RoundedCornerShape(22.dp),
+                                                    colors=FilterChipDefaults.filterChipColors(selectedContainerColor=colors.primaryContainer,selectedLabelColor=colors.onPrimaryContainer))
+                                            }
                                         }
-                                        if(updates.isNotEmpty())Button(onClick={tab=1},contentPadding=PaddingValues(horizontal=14.dp,vertical=8.dp)){Text("Vedi")}
-                                        else Icon(Icons.Default.CheckCircle,"Aggiornata",tint=colors.primary,modifier=Modifier.size(28.dp))
                                     }
-                                }}
-                                item{OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),placeholder={Text("Cerca app o funzionalità")},leadingIcon={Icon(Icons.Default.Search,null)},singleLine=true,shape=RoundedCornerShape(18.dp),trailingIcon={if(query.isNotBlank())IconButton(onClick={query=""}){Icon(Icons.Default.Close,"Cancella ricerca")}})}
-                                item{Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                                    listOf("Tutte","Installate","Da installare").forEachIndexed{i,label->FilterChip(selected=filter==i,onClick={filter=i},label={Text(label)},shape=RoundedCornerShape(16.dp),colors=FilterChipDefaults.filterChipColors(selectedContainerColor=colors.primaryContainer,selectedLabelColor=colors.onPrimaryContainer))}
-                                }}
+                                    if(query.isBlank()&&category=="Tutte"&&entries.isNotEmpty()){
+                                        if(featured.isNotEmpty())item{
+                                            Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
+                                                Text("In evidenza",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
+                                                Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                                                    featured.forEachIndexed{index,e->
+                                                        FeaturedApp(e,installed[e]!=null,index,onClick={selected=e})
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }else if(updates.isNotEmpty()){
+                                    item{
+                                        Surface(onClick={tab=1;query=""},shape=RoundedCornerShape(20.dp),color=colors.primaryContainer){
+                                            Row(Modifier.fillMaxWidth().padding(16.dp),verticalAlignment=Alignment.CenterVertically){
+                                                Icon(Icons.Default.Refresh,null,tint=colors.onPrimaryContainer)
+                                                Spacer(Modifier.width(12.dp))
+                                                Text("${updates.size} aggiornamenti disponibili",Modifier.weight(1f),fontWeight=FontWeight.SemiBold,color=colors.onPrimaryContainer)
+                                                Icon(Icons.Default.KeyboardArrowRight,"Vai agli aggiornamenti",tint=colors.onPrimaryContainer)
+                                            }
+                                        }
+                                    }
+                                }
                             }else{
                                 item{FluidEngine.Panel(Modifier.fillMaxWidth(),20.dp,true){Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                                     Text(if(refreshing)"Controllo aggiornamenti…" else if(updates.isEmpty())"Tutto aggiornato" else "${updates.size} aggiornamenti disponibili",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
@@ -266,18 +309,17 @@ class MainActivity:ComponentActivity(){
                                     }
                                 }}}
                             }
-                            val sections=if(tab==1)listOf("Da aggiornare" to updates) else buildList {
-                                if(filter!=2)add("Installate" to filtered.filter{installed[it]!=null})
-                                if(filter!=1)add("Disponibili" to filtered.filter{installed[it]==null})
+                            val sections=when(tab){
+                                1->listOf("Da aggiornare" to updates)
+                                3->listOf("Installate" to filtered.filter{installed[it]!=null}.sortedBy{it.name.lowercase()})
+                                else->listOf((if(category=="Tutte")"Tutte le app" else category) to filtered.sortedBy{it.name.lowercase()})
                             }
                             sections.filter{it.second.isNotEmpty()}.forEach{(label,list)->
                                 item(key="section-"+label){Row(Modifier.fillMaxWidth().padding(top=6.dp,start=3.dp,end=3.dp),verticalAlignment=Alignment.CenterVertically){
-                                    Text(label,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f))
+                                    Text(label,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f))
                                     Text(list.size.toString(),style=MaterialTheme.typography.labelMedium,color=colors.onSurfaceVariant)
                                 }}
-                                item(key="group-"+label){FluidEngine.Panel(Modifier.fillMaxWidth(),20.dp){
-                                    Column {
-                                        list.forEachIndexed{index,e->
+                                items(list,key={it.pkg}){e->
                                             val info=installed[e];val state=states[e]?:Store.UiState(Store.Phase.AVAILABLE);val isUpdate=info!=null&&Store.code(info)<e.code
                                             val active=state.phase in setOf(Store.Phase.QUEUED,Store.Phase.DOWNLOADING,Store.Phase.INSTALLING)
                                             val action=when(state.phase){
@@ -285,27 +327,15 @@ class MainActivity:ComponentActivity(){
                                                 Store.Phase.QUEUED->"In coda";Store.Phase.DOWNLOADING->"Download";Store.Phase.INSTALLING->"Installazione"
                                                 Store.Phase.CONFIRM->"Conferma";Store.Phase.RESUME->if(Store.sessionPending(this@MainActivity,e.pkg))"Continua" else "Installa";Store.Phase.UNSUPPORTED->"Non compatibile"
                                             }
-                                            if(index>0)HorizontalDivider(Modifier.padding(horizontal=12.dp),color=colors.outlineVariant.copy(alpha=.55f))
-                                            Row(Modifier.fillMaxWidth().heightIn(min=70.dp).padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
+                                            Row(Modifier.fillMaxWidth().heightIn(min=80.dp).padding(horizontal=2.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically){
                                                 Row(Modifier.weight(1f).heightIn(min=48.dp).clip(RoundedCornerShape(12.dp))
                                                     .clickable(role=Role.Button,onClickLabel="Apri scheda "+e.name){selected=e},verticalAlignment=Alignment.CenterVertically){
-                                                    val bitmap=remember(e.pkg,info?.versionName,e.icon){
-                                                        val native=if(info!=null)runCatching{packageManager.getApplicationIcon(e.pkg).toBitmap(96,96).asImageBitmap()}.getOrNull() else null
-                                                        native?:runCatching{
-                                                            if(e.icon.isBlank())null else {
-                                                                val bytes=android.util.Base64.decode(e.icon,android.util.Base64.DEFAULT)
-                                                                val opts=android.graphics.BitmapFactory.Options().apply{inJustDecodeBounds=true}
-                                                                android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size,opts)
-                                                                if(opts.outWidth !in 1..96||opts.outHeight !in 1..96)null
-                                                                else android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size)?.asImageBitmap()
-                                                            }
-                                                        }.getOrNull()
-                                                    }
-                                                    if(bitmap!=null)Image(bitmap,null,Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)))else Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(colors.primaryContainer),contentAlignment=Alignment.Center){Text(e.name.take(2).uppercase(),fontWeight=FontWeight.Bold,color=colors.onPrimaryContainer)}
-                                                    Spacer(Modifier.width(10.dp))
+                                                    CatalogIcon(e,info!=null,if(tab==3)48 else 56)
+                                                    Spacer(Modifier.width(12.dp))
                                                     Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)){
-                                                        Text(e.name,style=MaterialTheme.typography.titleSmall,fontWeight=FontWeight.SemiBold,maxLines=2,overflow=TextOverflow.Ellipsis)
-                                                        Text(if(state.detail.isNotBlank())state.detail.take(140) else if(info==null)"v"+e.version+" · "+(if(e.bytes<1_000_000)"${(e.bytes+999)/1000} KB" else "${e.bytes/1_000_000} MB") else if(isUpdate&&tab==1)"v"+info.versionName+" → "+e.version else if(isUpdate)"Aggiornamento disponibile" else "v"+info.versionName,style=MaterialTheme.typography.bodySmall,color=if(isUpdate)colors.primary else colors.onSurfaceVariant,maxLines=2,overflow=TextOverflow.Ellipsis)
+                                                        Text(e.name,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold,maxLines=2,overflow=TextOverflow.Ellipsis)
+                                                        Text(if(state.detail.isNotBlank())state.detail.take(140) else if(isUpdate&&tab==1)"v"+info?.versionName+" → "+e.version else if(isUpdate)"Aggiornamento disponibile" else AppGuides.find(e.name)?.summary?:catalogCategory(e.name),style=MaterialTheme.typography.bodySmall,color=if(isUpdate)colors.primary else colors.onSurfaceVariant,maxLines=2,overflow=TextOverflow.Ellipsis)
+                                                        if(tab==3&&info!=null&&!isUpdate)Text("v"+info.versionName,style=MaterialTheme.typography.labelSmall,color=colors.onSurfaceVariant)
                                                     }
                                                 }
                                                 Spacer(Modifier.width(6.dp))
@@ -318,18 +348,17 @@ class MainActivity:ComponentActivity(){
                                                 }
                                                 if(action=="Aggiorna"||action=="Installa"||action=="Conferma"||action=="Continua")Button(onClick=perform,enabled=Store.compatible(e),contentPadding=PaddingValues(horizontal=12.dp,vertical=8.dp)){Text(action,style=MaterialTheme.typography.labelMedium)}
                                                 else FilledTonalButton(onClick=perform,enabled=state.phase!=Store.Phase.UNSUPPORTED&&!active,contentPadding=PaddingValues(horizontal=12.dp,vertical=8.dp)){Text(action,style=MaterialTheme.typography.labelMedium)}
-                                                if(info!=null&&e.pkg!=packageName){
+                                                if(tab==3&&info!=null&&e.pkg!=packageName){
                                                     IconButton(onClick={requestUninstall(e,state)},enabled=canUninstall(e,state),
-                                                        colors=IconButtonDefaults.iconButtonColors(contentColor=colors.error)){
+                                                        colors=IconButtonDefaults.iconButtonColors(contentColor=colors.onSurfaceVariant)){
                                                         Icon(Icons.Default.Delete,"Disinstalla "+e.name)
                                                     }
                                                 }
                                             }
-                                        }
-                                    }
-                                }}
+                                            HorizontalDivider(color=colors.outlineVariant.copy(alpha=.35f))
+                                }
                             }
-                            if(!refreshing&&sections.all{it.second.isEmpty()})item{Text(if(entries.isEmpty())"Catalogo ancora vuoto." else if(tab==1)"Non ci sono aggiornamenti disponibili." else "Nessuna app trovata.",color=colors.onSurfaceVariant,modifier=Modifier.padding(8.dp))}
+                            if(!refreshing&&sections.all{it.second.isEmpty()})item{Text(if(entries.isEmpty())"Catalogo ancora vuoto." else if(tab==1)"Non ci sono aggiornamenti disponibili." else if(tab==3&&query.isBlank())"Nessuna app installata dal catalogo." else "Nessuna app trovata.",color=colors.onSurfaceVariant,modifier=Modifier.padding(8.dp))}
                         }else{
                             item{FluidEngine.Panel(Modifier.fillMaxWidth(),20.dp){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
                                 Text("Aggiornamenti",style=MaterialTheme.typography.titleLarge)
@@ -409,41 +438,43 @@ class MainActivity:ComponentActivity(){
                 var notesExpanded by remember(e.pkg){mutableStateOf(false)}
                 var appAuto by remember(e.pkg){mutableStateOf(Store.enabled(this@MainActivity,e))}
                 Dialog(onDismissRequest={selected=null},properties=DialogProperties(usePlatformDefaultWidth=false)){
-                    BoxWithConstraints(Modifier.fillMaxWidth().padding(20.dp),contentAlignment=Alignment.Center){
+                    BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal=14.dp,vertical=10.dp),contentAlignment=Alignment.Center){
                         val maxPanelHeight=maxHeight
-                        FluidEngine.Panel(Modifier.widthIn(max=520.dp).fillMaxWidth(),26.dp){
+                        FluidEngine.Panel(Modifier.widthIn(max=640.dp).fillMaxWidth(),26.dp){
                             Column(Modifier.heightIn(max=maxPanelHeight).padding(18.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
                                 Row(verticalAlignment=Alignment.CenterVertically){
-                                    val bitmap=remember(e.pkg,current?.versionName,e.icon){
-                                        runCatching{packageManager.getApplicationIcon(e.pkg).toBitmap(96,96).asImageBitmap()}.getOrNull()
-                                            ?:runCatching{val bytes=android.util.Base64.decode(e.icon,android.util.Base64.DEFAULT);android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size)?.asImageBitmap()}.getOrNull()
-                                    }
-                                    if(bitmap!=null){Image(bitmap,null,Modifier.size(54.dp).clip(RoundedCornerShape(14.dp)));Spacer(Modifier.width(12.dp))}
+                                    CatalogIcon(e,current!=null,64)
+                                    Spacer(Modifier.width(12.dp))
                                     Column(Modifier.weight(1f)){
-                                        Text(e.name,style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
-                                        Text(if(current!=null)"Installata · v"+current.versionName else "Disponibile · v"+e.version,style=MaterialTheme.typography.bodyMedium,color=colors.onSurfaceVariant)
+                                        Text(e.name,style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold,maxLines=2,overflow=TextOverflow.Ellipsis)
+                                        Text(catalogCategory(e.name),style=MaterialTheme.typography.bodyMedium,color=colors.primary)
                                     }
                                     IconButton(onClick={startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT,e.name).putExtra(Intent.EXTRA_TEXT,"Prova "+e.name+" (Android): https://mdo-video.github.io/MDO-App-Store/"+android.net.Uri.encode(e.name.replace(" ", "-"))+"/"),"Condividi "+e.name))}){Icon(Icons.Default.Share,"Condividi")}
                                     IconButton(onClick={selected=null}){Icon(Icons.Default.Close,"Chiudi")}
                                 }
-                                HorizontalDivider(color=colors.outlineVariant)
-                                Column(Modifier.weight(1f,fill=false).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)){
+                                Column(Modifier.weight(1f,fill=false).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(14.dp)){
                                     guide?.let{
                                         Text(it.summary,style=MaterialTheme.typography.bodyLarge,color=colors.onSurface)
                                     }
+                                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                                        DetailMetric("Versione",e.version,Modifier.weight(1f))
+                                        DetailMetric("Download",apkSize(e.bytes),Modifier.weight(1f))
+                                        DetailMetric("Stato",if(current!=null)"Installata" else "Disponibile",Modifier.weight(1f))
+                                    }
                                     if(current!=null){
                                         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                                            Button(onClick={if(openApp(e))selected=null},modifier=Modifier.weight(1f)){Text("Apri applicazione")}
+                                            if(state.phase==Store.Phase.READY)Button(onClick={if(openApp(e))selected=null},modifier=Modifier.weight(1f)){Text("Apri applicazione")}
+                                            else OutlinedButton(onClick={if(openApp(e))selected=null},modifier=Modifier.weight(1f)){Text("Apri versione installata")}
                                             if(e.pkg!=packageName){
                                                 FilledTonalIconButton(onClick={requestUninstall(e,state)},enabled=canUninstall(e,state),
-                                                    colors=IconButtonDefaults.filledTonalIconButtonColors(containerColor=colors.errorContainer,contentColor=colors.onErrorContainer)){
+                                                    colors=IconButtonDefaults.filledTonalIconButtonColors(containerColor=colors.surfaceContainer,contentColor=colors.onSurfaceVariant)){
                                                     Icon(Icons.Default.Delete,"Disinstalla "+e.name)
                                                 }
                                             }
                                         }
                                     }
                                     if(state.phase in setOf(Store.Phase.UPDATE,Store.Phase.AVAILABLE,Store.Phase.CONFIRM,Store.Phase.RESUME)){
-                                        FilledTonalButton(onClick={
+                                        Button(onClick={
                                             if(!packageManager.canRequestPackageInstalls())authorize(listOf(e))
                                             else if(state.phase in setOf(Store.Phase.CONFIRM,Store.Phase.RESUME))Store.recoverSession(this@MainActivity,e)
                                             else Store.request(this@MainActivity,e)
@@ -453,7 +484,13 @@ class MainActivity:ComponentActivity(){
                                         }
                                     }
                                     if(state.detail.isNotBlank())Text(state.detail,style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                                    if(state.phase in setOf(Store.Phase.DOWNLOADING,Store.Phase.INSTALLING,Store.Phase.QUEUED))LinearProgressIndicator(Modifier.fillMaxWidth())
+                                    if(state.phase==Store.Phase.UNSUPPORTED)Text("Non compatibile con questo dispositivo",style=MaterialTheme.typography.bodyMedium,color=colors.error)
                                     Screenshots(e.name)
+                                    if(guide!=null){
+                                        Text("Informazioni sull’app",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
+                                        Text(guide.about,style=MaterialTheme.typography.bodyMedium,color=colors.onSurfaceVariant)
+                                    }
                                     if(guide!=null)GuidePanel(e.pkg,guide)
                                     if(current!=null){
                                         FluidEngine.Panel(Modifier.fillMaxWidth(),18.dp){
@@ -510,8 +547,6 @@ class MainActivity:ComponentActivity(){
             if(expanded){
                 Column(Modifier.fillMaxWidth().padding(start=14.dp,end=14.dp,bottom=16.dp),
                     verticalArrangement=Arrangement.spacedBy(14.dp)){
-                    Text(guide.about,style=type.bodyMedium,color=colors.onSurfaceVariant)
-                    HorizontalDivider(color=colors.outlineVariant)
                     guide.steps.forEachIndexed{index,step->
                         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)){
                             Box(Modifier.sizeIn(minWidth=28.dp,minHeight=28.dp)
@@ -528,5 +563,78 @@ class MainActivity:ComponentActivity(){
                 }
             }
         }
+    }
+}
+
+private val catalogCategories=listOf("Produttività","Video e fotografia","Mobilità","Benessere","Utility")
+
+private fun catalogCategory(name:String):String=when(name.lowercase(java.util.Locale.ROOT)){
+    "prisma","mdo ai","trading","magazzino marco","drivebridge"->"Produttività"
+    "doppia","kelvinmeter","dimmer","torchtest","booth camera","booth control","booth tablet","booth dediche tv","booth dediche android 8"->"Video e fotografia"
+    "rifornimento","intempo","jarvis","motioncues"->"Mobilità"
+    "acqua"->"Benessere"
+    else->"Utility"
+}
+
+private fun apkSize(bytes:Long):String=if(bytes<1_000_000) "${(bytes+999)/1000} KB" else String.format(java.util.Locale.ITALY,"%.1f MB",bytes/1_000_000.0)
+
+@Composable private fun CatalogIcon(e:Entry,installed:Boolean,size:Int){
+    val context=LocalContext.current
+    val colors=MaterialTheme.colorScheme
+    val bitmap=remember(e.pkg,installed,e.icon){
+        val native=if(installed)runCatching{context.packageManager.getApplicationIcon(e.pkg).toBitmap(96,96).asImageBitmap()}.getOrNull() else null
+        native?:runCatching{
+            if(e.icon.isBlank())null else{
+                val bytes=android.util.Base64.decode(e.icon,android.util.Base64.DEFAULT)
+                val options=android.graphics.BitmapFactory.Options().apply{inJustDecodeBounds=true}
+                android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size,options)
+                if(options.outWidth !in 1..96||options.outHeight !in 1..96)null
+                else android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size)?.asImageBitmap()
+            }
+        }.getOrNull()
+    }
+    val shape=RoundedCornerShape((size/4).dp)
+    if(bitmap!=null)Image(bitmap,null,Modifier.size(size.dp).clip(shape))
+    else Box(Modifier.size(size.dp).clip(shape).background(colors.primaryContainer),contentAlignment=Alignment.Center){
+        Text(e.name.take(2).uppercase(),fontWeight=FontWeight.Bold,color=colors.onPrimaryContainer)
+    }
+}
+
+@Composable private fun FeaturedApp(e:Entry,installed:Boolean,index:Int,onClick:()->Unit){
+    val tones=listOf(
+        listOf(Color(0xFF123D45),Color(0xFF20685F)),
+        listOf(Color(0xFF252C46),Color(0xFF415878)),
+        listOf(Color(0xFF362C42),Color(0xFF5C4565)),
+        listOf(Color(0xFF254238),Color(0xFF386754))
+    )
+    val shape=RoundedCornerShape(26.dp)
+    Column(
+        Modifier.width(284.dp).height(204.dp).clip(shape)
+            .background(Brush.linearGradient(tones[index%tones.size]))
+            .clickable(role=Role.Button,onClickLabel="Scopri "+e.name,onClick=onClick)
+            .padding(16.dp),
+        verticalArrangement=Arrangement.spacedBy(8.dp)
+    ){
+        Row(verticalAlignment=Alignment.CenterVertically){
+            CatalogIcon(e,installed,54)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)){
+                Text(catalogCategory(e.name),style=MaterialTheme.typography.labelMedium,color=Color(0xFFD8EEE8))
+                Text(e.name,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold,color=Color.White,maxLines=2,overflow=TextOverflow.Ellipsis)
+            }
+        }
+        Text(AppGuides.find(e.name)?.summary?:catalogCategory(e.name),style=MaterialTheme.typography.bodyMedium,color=Color.White,maxLines=3,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f))
+        Row(verticalAlignment=Alignment.CenterVertically){
+            Text(if(installed)"Scopri l’app installata" else "Scopri l’app",style=MaterialTheme.typography.labelLarge,fontWeight=FontWeight.SemiBold,color=Color(0xFFD2FAEA),modifier=Modifier.weight(1f))
+            Icon(Icons.Default.KeyboardArrowRight,null,tint=Color.White)
+        }
+    }
+}
+
+@Composable private fun DetailMetric(label:String,value:String,modifier:Modifier=Modifier){
+    val colors=MaterialTheme.colorScheme
+    Column(modifier.clip(RoundedCornerShape(16.dp)).background(colors.surfaceContainer).padding(horizontal=10.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+        Text(label,style=MaterialTheme.typography.labelSmall,color=colors.onSurfaceVariant)
+        Text(value,style=MaterialTheme.typography.bodyMedium,fontWeight=FontWeight.SemiBold,maxLines=2,overflow=TextOverflow.Ellipsis)
     }
 }
