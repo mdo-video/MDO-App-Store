@@ -14,6 +14,7 @@ import android.widget.Toast
 class ReadyUpdateActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        var showStore = true
         try {
             if (savedInstanceState == null) {
                 val pkg = intent.getStringExtra("pkg").orEmpty()
@@ -28,14 +29,22 @@ class ReadyUpdateActivity : Activity() {
                     }
                     !packageManager.canRequestPackageInstalls() ->
                         Toast.makeText(this, "Autorizza l'installazione di app nelle Opzioni dello Store", Toast.LENGTH_LONG).show()
-                    else -> Store.request(this, entry, preparedUpdateOnly = true)
+                    else -> {
+                        val quiet = SilentInstaller.available(this)
+                        Store.request(this, entry, preparedUpdateOnly = true)
+                        if (quiet) {
+                            showStore = false
+                            Toast.makeText(this, "Aggiornamento richiesto · Shizuku", Toast.LENGTH_SHORT).show()
+                        }
+                    }
                 }
             }
         } catch (_: Exception) {
             Toast.makeText(this, "Apri lo Store per riprendere l'aggiornamento", Toast.LENGTH_LONG).show()
         } finally {
-            // Foreground progress and any required Android confirmation are visible.
-            startActivity(Intent(this, MainActivity::class.java).setAction(Store.OPEN_UPDATES)
+            // Keep the current app visible in silent mode. If Android still
+            // requires confirmation, InstallResult publishes its own notification.
+            if (showStore) startActivity(Intent(this, MainActivity::class.java).setAction(Store.OPEN_UPDATES)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
             finish()
         }
