@@ -10,7 +10,7 @@ internal object ChatPolicy {
         var user:String?=null
         for((speaker,message) in messages){
             if(speaker=="Tu")user=message.takeIf{it.isNotBlank()}
-            else if(speaker=="Gemma"||speaker=="Gemini"){
+            else if(speaker=="Gemma"||speaker=="Gemini"||speaker=="Gemma 4"){
                 val question=user
                 if(question!=null&&message.isNotBlank())turns.add(ChatTurn(question,message))
                 user=null
@@ -28,11 +28,20 @@ internal object ChatPolicy {
         }
         return recent.asReversed()
     }
-    fun preferredMode(saved:String?,localReady:Boolean,cloudEnabled:Boolean):String=when{
-        !cloudEnabled->"local"
+    fun preferredMode(saved:String?,localReady:Boolean,cloudEnabled:Boolean,routerEnabled:Boolean=false):String=when{
+        !cloudEnabled&&!routerEnabled->"local"
         saved=="local"&&localReady->"local"
-        saved=="cloud"->"cloud"
+        saved=="cloud"&&cloudEnabled->"cloud"
+        saved=="router"&&routerEnabled->"router"
         else->"auto"
+    }
+    fun engineOrder(mode:String,localReady:Boolean,cloudEnabled:Boolean,routerEnabled:Boolean):List<String>{
+        val available=buildList{
+            if(routerEnabled)add("router")
+            if(cloudEnabled)add("cloud")
+            if(localReady)add("local")
+        }
+        return if(mode=="auto")available else available.filter{it==mode}
     }
     fun cleanLocalAnswer(raw:String):String=raw.trim()
         .replace(Regex("^(?:Gemma|Assistente)\\s*:\\s*",RegexOption.IGNORE_CASE),"")

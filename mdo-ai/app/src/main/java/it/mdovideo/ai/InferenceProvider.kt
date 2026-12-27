@@ -44,11 +44,22 @@ class InferenceProvider:ContentProvider(){
                     putBoolean("cloud_enabled",CloudEngine.enabled(c))
                     putBoolean("cloud_authorized",CloudEngine.allowed(c,caller))
                     putInt("cloud_remaining",CloudEngine.remaining(c))
+                    putBoolean("router_configured",RouterEngine.configured(c))
+                    putBoolean("router_enabled",RouterEngine.enabled(c))
+                    putBoolean("router_authorized",RouterEngine.allowed(c,caller))
+                    putInt("router_remaining",RouterEngine.remaining(c))
+                    putBoolean("auto_ready",LocalEngine.ready(c)||(CloudEngine.enabled(c)&&CloudEngine.allowed(c,caller))||(RouterEngine.enabled(c)&&RouterEngine.allowed(c,caller)))
                 }
                 "generate_auto"->{
                     val prompt=extras?.getString("prompt").orEmpty()
-                    try{val answer=SharedInference.generate(c,prompt,SharedInference.AUTO,CloudEngine.allowed(c,caller));putString("text",answer.text);putString("engine",answer.engine)}
+                    try{val answer=SharedInference.generate(c,prompt,SharedInference.AUTO,CloudEngine.allowed(c,caller),RouterEngine.allowed(c,caller));putString("text",answer.text);putString("engine",answer.engine)}
                     catch(e:Exception){putString("error",e.message?:"Analisi non riuscita")}
+                }
+                "generate_router"->{
+                    if(!RouterEngine.allowed(c,caller))throw SecurityException("Gemma 4 online non autorizzato per questa app")
+                    val prompt=extras?.getString("prompt").orEmpty()
+                    try{putString("text",RouterEngine.generate(c,prompt));putString("engine",SharedInference.ROUTER)}
+                    catch(e:Exception){putString("error",e.message?:"Analisi Gemma 4 non riuscita")}
                 }
                 "generate_cloud"->{
                     if(!CloudEngine.allowed(c,caller))throw SecurityException("Gemini non autorizzato per questa app")
