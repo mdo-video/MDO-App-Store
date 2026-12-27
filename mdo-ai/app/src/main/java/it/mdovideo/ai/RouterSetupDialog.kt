@@ -19,7 +19,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun RouterSetupDialog(activity:Activity,onDismiss:()->Unit,onChanged:()->Unit){
+internal fun RouterSetupDialog(activity:Activity,onDismiss:()->Unit,onChanged:(Int?)->Unit){
     val scope=rememberCoroutineScope()
     val configured=remember{RouterEngine.configured(activity)}
     var key by remember{mutableStateOf("")}
@@ -34,7 +34,7 @@ internal fun RouterSetupDialog(activity:Activity,onDismiss:()->Unit,onChanged:()
                 if(value.isBlank()&&configured)RouterEngine.activate(activity) else RouterEngine.configure(activity,value)
             }}
             working=false
-            result.onSuccess{key="";onChanged();onDismiss()}
+            result.onSuccess{key="";onChanged(it);onDismiss()}
                 .onFailure{error=it.message?.takeIf{m->m.startsWith("OpenRouter:")||m.startsWith("Limite locale")||m.startsWith("Chiave")} ?: "Attivazione non riuscita. Controlla chiave e connessione."}
         }
     }
@@ -42,16 +42,16 @@ internal fun RouterSetupDialog(activity:Activity,onDismiss:()->Unit,onChanged:()
         onDismissRequest={if(!working)onDismiss()},
         title={Text("Gemma 4 online")},
         text={Column(Modifier.fillMaxWidth().heightIn(max=450.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)){
-            Text("31 miliardi di parametri · nessun download",color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.titleSmall)
-            Text("Crea una chiave personale gratuita su OpenRouter. Non serve acquistare credito. Il modello gratuito può avere limiti o essere temporaneamente indisponibile.")
+            Text("31B / 26B · nessun download",color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.titleSmall)
+            Text("Crea una chiave personale gratuita su OpenRouter. Non serve acquistare credito. La chiave viene verificata senza generare messaggi. Se il modello 31B è saturo, viene provato il 26B gratuito.")
             OutlinedButton(onClick={runCatching{activity.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://openrouter.ai/settings/keys")))}.onFailure{error="Apri openrouter.ai/settings/keys nel browser."}},enabled=!working,modifier=Modifier.fillMaxWidth()){Text("Crea chiave OpenRouter")}
             OutlinedTextField(value=key,onValueChange={if(it.length<=512)key=it},label={Text(if(configured)"Nuova chiave (facoltativa)" else "Chiave API OpenRouter")},singleLine=true,visualTransformation=PasswordVisualTransformation(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),enabled=!working,modifier=Modifier.fillMaxWidth())
             if(configured)Text("Lascia vuoto per verificare la chiave già salvata.",style=MaterialTheme.typography.bodySmall)
             Row(verticalAlignment=Alignment.CenterVertically){
                 Checkbox(checked=consent,onCheckedChange={consent=it},enabled=!working)
-                Text("Acconsento all'elaborazione dei messaggi da parte di OpenRouter e dei suoi fornitori. La richiesta di prova non contiene dati personali.",style=MaterialTheme.typography.bodySmall)
+                Text("Acconsento all'elaborazione dei messaggi da parte di OpenRouter e dei suoi fornitori.",style=MaterialTheme.typography.bodySmall)
             }
-            Text("Chiave cifrata sul dispositivo. OpenRouter usa solo Gemma 4 gratuito. In Auto gli altri motori già attivati possono intervenire come alternativa.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Chiave cifrata sul dispositivo. OpenRouter usa solo le due varianti gratuite di Gemma 4. In Auto gli altri motori già attivati possono intervenire come alternativa.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
             if(working)LinearProgressIndicator(Modifier.fillMaxWidth())
             if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
         }},

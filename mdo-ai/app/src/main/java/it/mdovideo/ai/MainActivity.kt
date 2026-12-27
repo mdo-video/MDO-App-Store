@@ -167,7 +167,7 @@ class MainActivity:ComponentActivity(){
                                 Text(if(tab==1)"Modelli AI" else "MDO AI",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
                                 if(!keyboardOpen)Text(when{
                                     tab==1->"Configurazione e app collegate"
-                                    mode=="router"&&routerEnabled->"Gemma 4 31B · online"
+                                    mode=="router"&&routerEnabled->"Gemma 4 · online"
                                     mode=="cloud"&&cloudEnabled->"Gemini · online"
                                     mode=="auto"&&routerEnabled->"Auto · Gemma 4 online"
                                     mode=="auto"&&cloudEnabled->if(ready)"Auto · Gemini con alternativa locale" else "Auto · Gemini online"
@@ -186,10 +186,10 @@ class MainActivity:ComponentActivity(){
                             Card(shape=RoundedCornerShape(24.dp),colors=CardDefaults.cardColors(containerColor=colors.surfaceContainer),border=androidx.compose.foundation.BorderStroke(1.dp,colors.outlineVariant)){Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(9.dp)){
                                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
                                     Text("Gemma 4 online",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f))
-                                    Text("31B",style=MaterialTheme.typography.labelLarge,color=colors.primary)
+                                    Text("31B / 26B",style=MaterialTheme.typography.labelLarge,color=colors.primary)
                                 }
-                                Text(if(routerEnabled)"Attivo · OpenRouter" else "Gratuito · nessun download",style=MaterialTheme.typography.bodyMedium,color=colors.primary)
-                                Text("Modello più grande, eseguito online. Usa una chiave personale; i messaggi vengono elaborati da OpenRouter e dai suoi fornitori.",style=MaterialTheme.typography.bodyMedium,color=colors.onSurfaceVariant)
+                                Text(if(routerEnabled)"Chiave verificata · OpenRouter" else "Gratuito · nessun download",style=MaterialTheme.typography.bodyMedium,color=colors.primary)
+                                Text("Due varianti gratuite: 31B e 26B. Se la prima non è disponibile, viene provata la seconda. I messaggi vengono elaborati da OpenRouter e dai suoi fornitori.",style=MaterialTheme.typography.bodyMedium,color=colors.onSurfaceVariant)
                                 Button(onClick={
                                     if(routerEnabled){
                                         RouterEngine.disable(this@MainActivity);routerEnabled=false
@@ -197,7 +197,7 @@ class MainActivity:ComponentActivity(){
                                         chatPrefs.edit().putString("mode",mode).apply()
                                     }else showRouterSetup=true
                                 },enabled=!occupied&&!activating,modifier=Modifier.fillMaxWidth()){Text(if(routerEnabled)"Disattiva Gemma 4" else if(routerConfigured)"Verifica e attiva" else "Configura Gemma 4")}
-                                if(routerEnabled)Text("Richieste nel limite locale oggi: "+RouterEngine.remaining(this@MainActivity)+" / "+RouterEngine.DAILY_LIMIT+". OpenRouter può applicare limiti ulteriori.",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                                if(routerEnabled)Text("Tentativi disponibili nel limite locale oggi: "+RouterEngine.remaining(this@MainActivity)+" / "+RouterEngine.DAILY_LIMIT+". OpenRouter può applicare limiti ulteriori.",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
                                 if(routerConfigured)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
                                     TextButton(onClick={showRouterSetup=true},enabled=!occupied&&!activating){Text("Sostituisci chiave")}
                                     TextButton(onClick={removeRouter=true},enabled=!occupied&&!activating){Text("Rimuovi chiave")}
@@ -376,11 +376,11 @@ class MainActivity:ComponentActivity(){
                     }
                 }
             }
-            if(showRouterSetup)RouterSetupDialog(this@MainActivity,onDismiss={showRouterSetup=false},onChanged={
+            if(showRouterSetup)RouterSetupDialog(this@MainActivity,onDismiss={showRouterSetup=false},onChanged={quota->
                 routerConfigured=RouterEngine.configured(this@MainActivity)
                 routerEnabled=RouterEngine.enabled(this@MainActivity)
                 Clients.packages.keys.forEach{routerGrants[it]=RouterEngine.allowed(this@MainActivity,it)}
-                if(routerEnabled){mode="auto";chatPrefs.edit().putString("mode","auto").apply();messages.clear();status="";tab=0}
+                if(routerEnabled){mode="router";chatPrefs.edit().putString("mode","router").apply();messages.clear();status=when{quota==0->"Chiave verificata. Quota gratuita dell’account OpenRouter esaurita: riprova dopo il ripristino.";quota!=null->"Chiave verificata · "+quota+" richieste gratuite nell’account. Invia un messaggio per provare Gemma 4.";else->"Chiave verificata. Invia un messaggio per provare Gemma 4."};tab=0}
             })
             if(removeRouter)AlertDialog(
                 onDismissRequest={removeRouter=false},
@@ -444,7 +444,7 @@ class MainActivity:ComponentActivity(){
         Column(Modifier.fillMaxWidth().padding(end=8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
                 Image(painterResource(R.drawable.ai_icon),null,Modifier.size(25.dp).clip(RoundedCornerShape(8.dp)))
-                Text(when(who){"Gemma"->"Gemma · offline";"Gemma 4"->"Gemma 4 31B · online";else->"Gemini · online"},style=MaterialTheme.typography.labelMedium,fontWeight=FontWeight.SemiBold,color=colors.primary)
+                Text(when(who){"Gemma"->"Gemma · offline";"Gemma 4","Gemma 4 31B","Gemma 4 26B"->who+" · online";else->"Gemini · online"},style=MaterialTheme.typography.labelMedium,fontWeight=FontWeight.SemiBold,color=colors.primary)
             }
             SelectionContainer{Text(message,Modifier.padding(start=2.dp),style=MaterialTheme.typography.bodyLarge,color=colors.onSurface)}
         }

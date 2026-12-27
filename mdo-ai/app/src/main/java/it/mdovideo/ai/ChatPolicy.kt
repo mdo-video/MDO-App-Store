@@ -5,12 +5,19 @@ internal data class ChatTurn(val user:String,val assistant:String)
 /** Keep real alternating turns; never feed the speaker labels back as prompt text. */
 internal object ChatPolicy {
     const val instruction="Rispondi in italiano in modo chiaro e accurato. Rispondi alla domanda reale; spiega quando serve. Se non conosci un fatto, dillo senza inventare."
+    // Only the two verified free Gemma variants are eligible for server-side fallback.
+    val freeRouterModels=listOf("google/gemma-4-31b-it:free","google/gemma-4-26b-a4b-it:free")
+    fun routerLabel(model:String):String=when{
+        model.startsWith("google/gemma-4-31b-it")->"Gemma 4 31B"
+        model.startsWith("google/gemma-4-26b-a4b-it")->"Gemma 4 26B"
+        else->"Gemma 4"
+    }
     fun completed(messages:List<Pair<String,String>>):List<ChatTurn> {
         val turns=mutableListOf<ChatTurn>()
         var user:String?=null
         for((speaker,message) in messages){
             if(speaker=="Tu")user=message.takeIf{it.isNotBlank()}
-            else if(speaker=="Gemma"||speaker=="Gemini"||speaker=="Gemma 4"){
+            else if(speaker=="Gemma"||speaker=="Gemini"||speaker=="Gemma 4"||speaker=="Gemma 4 31B"||speaker=="Gemma 4 26B"){
                 val question=user
                 if(question!=null&&message.isNotBlank())turns.add(ChatTurn(question,message))
                 user=null

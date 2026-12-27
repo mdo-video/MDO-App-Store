@@ -18,5 +18,9 @@ fun main(){
     check(ChatPolicy.engineOrder("auto",false,false,true)==listOf("router"))
     check(ChatPolicy.engineOrder("router",true,true,false).isEmpty())
     check(ChatPolicy.engineOrder("local",true,true,true)==listOf("local"))
+    check(ChatPolicy.freeRouterModels.size==2&&ChatPolicy.freeRouterModels.all{it.endsWith(":free")})
+    check(ChatPolicy.routerLabel("google/gemma-4-31b-it-20260402:free")=="Gemma 4 31B")
+    check(ChatPolicy.routerLabel("google/gemma-4-26b-a4b-it:free")=="Gemma 4 26B")
+    check(ChatPolicy.completed(listOf("Tu" to "test","Gemma 4 26B" to "ok"))==listOf(ChatTurn("test","ok")))
     println("Chat history and mode checks passed")
 }

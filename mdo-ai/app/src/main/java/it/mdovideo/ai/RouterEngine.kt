@@ -17,7 +17,7 @@ import javax.crypto.spec.GCMParameterSpec
 
 /** A user-owned key and a strictly free model; no model weights are installed. */
 internal object RouterEngine {
-    const val MODEL="google/gemma-4-31b-it:free"
+    data class Answer(val text:String,val engine:String)
     const val DAILY_LIMIT=50
     private const val ALIAS="mdo_openrouter_v1"
     private val operation=Any()
@@ -60,23 +60,65 @@ internal object RouterEngine {
         return (DAILY_LIMIT-(if(p.getString("day","")==LocalDate.now().toString())p.getInt("used",0)else 0)).coerceAtLeast(0)
     }
     private fun reserve(c:Context){
+        val wait=(prefs(c).getLong("retry_until",0L)-System.currentTimeMillis()+999L)/1000L
+        check(wait<=0){"OpenRouter: servizio temporaneamente limitato. Riprova tra "+wait+" secondi."}
         val left=remaining(c)
         check(left>0){"Limite locale di 50 richieste giornaliere raggiunto."}
         check(prefs(c).edit().putString("day",LocalDate.now().toString()).putInt("used",DAILY_LIMIT-left+1).commit())
     }
-    fun configure(c:Context,raw:String)=synchronized(operation){
+    /** Authenticated metadata, without generating a response or using a chat request. */
+    private fun verifyKey(apiKey:String):Int? {
+        val connection=URL("https://openrouter.ai/api/v1/key").openConnection() as HttpURLConnection
+        try{
+            connection.instanceFollowRedirects=false
+            connection.requestMethod="GET"
+            connection.connectTimeout=10000
+            connection.readTimeout=10000
+            connection.setRequestProperty("Authorization","Bearer "+apiKey)
+            connection.setRequestProperty("Accept","application/json")
+            when(val code=connection.responseCode){
+                200->Unit
+                401,403->error("OpenRouter: chiave non valida o non autorizzata.")
+                429->error("OpenRouter: verifica della chiave temporaneamente limitata. Riprova più tardi.")
+                else->error("OpenRouter: verifica chiave non riuscita (HTTP $code).")
+            }
+            val data=JSONObject(readBody(connection)).optJSONObject("data")?:error("OpenRouter: risposta di verifica non valida.")
+            return data.optJSONObject("free_model_daily_requests")?.optInt("remaining",-1)?.takeIf{it>=0}
+        }catch(e:java.io.IOException){throw IllegalStateException("OpenRouter: verifica chiave non riuscita. Controlla la connessione.")}
+        catch(e:org.json.JSONException){throw IllegalStateException("OpenRouter: risposta di verifica non valida.")}
+        finally{connection.disconnect()}
+    }
+    private fun readBody(connection:HttpURLConnection):String=connection.inputStream.bufferedReader(Charsets.UTF_8).use{reader->
+        val out=StringBuilder();val buf=CharArray(4096)
+        while(true){val n=reader.read(buf);if(n<0)break;check(out.length+n<=512_000){"OpenRouter: risposta troppo grande."};out.append(buf,0,n)}
+        out.toString()
+    }
+    private fun rateError(c:Context,apiKey:String,retryAfter:String?):Nothing {
+        // Respect provider Retry-After where a numeric header is available.
+        val seconds=retryAfter?.trim()?.toLongOrNull()?.coerceIn(1L,86400L)
+        if(seconds!=null)prefs(c).edit().putLong("retry_until",System.currentTimeMillis()+seconds*1000L).apply()
+        if(seconds!=null&&seconds>=60L)error("OpenRouter: limite temporaneo. Riprova tra "+((seconds+59L)/60L)+" minuti.")
+        val left=runCatching{verifyKey(apiKey)}.getOrNull()
+        if(left==0)error("OpenRouter: quota giornaliera gratuita dell'account esaurita. Riprova dopo il ripristino della quota.")
+        if(seconds!=null)error("OpenRouter: limite temporaneo. Riprova tra "+seconds+" secondi.")
+        if(left!=null&&left>0)error("OpenRouter: limite di frequenza o modello temporaneamente saturo. Hai ancora "+left+" richieste gratuite nell'account; riprova più tardi.")
+        error("OpenRouter: limite temporaneo o quota gratuita esaurita. Riprova più tardi.")
+    }
+    fun configure(c:Context,raw:String):Int?=synchronized(operation){
         val value=raw.trim()
         require(value.startsWith("sk-or-")&&value.length in 20..512&&value.all{it.isLetterOrDigit()||it=='-'||it=='_'}){"Chiave OpenRouter non valida."}
         val encrypted=encrypt(value)
-        query(c,value,"Rispondi brevemente con OK.",emptyList(),true,1024)
-        val edit=prefs(c).edit().putString("secret",encrypted).putBoolean("enabled",true)
+        val quota=verifyKey(value)
+        val edit=prefs(c).edit().putString("secret",encrypted).putBoolean("enabled",true).remove("retry_until")
         Clients.packages.keys.forEach{edit.remove("client:"+it)}
         check(edit.commit()){"Impossibile salvare la configurazione."}
+        quota
     }
-    fun activate(c:Context)=synchronized(operation){
+    fun activate(c:Context):Int?=synchronized(operation){
         val value=secret(c)?:error("Chiave non leggibile. Riconfigura OpenRouter.")
-        query(c,value,"Rispondi brevemente con OK.",emptyList(),true,1024)
+        val quota=verifyKey(value)
         check(prefs(c).edit().putBoolean("enabled",true).commit())
+        quota
     }
     fun disable(c:Context){check(prefs(c).edit().putBoolean("enabled",false).commit())}
     fun remove(c:Context){
@@ -84,7 +126,7 @@ internal object RouterEngine {
         Clients.packages.keys.forEach{edit.remove("client:"+it)}
         check(edit.commit())
     }
-    private fun query(c:Context,apiKey:String,input:String,history:List<ChatTurn>,chat:Boolean,limit:Int):String {
+    private fun query(c:Context,apiKey:String,input:String,history:List<ChatTurn>,chat:Boolean,limit:Int):Answer {
         require(input.isNotBlank()&&input.length<=12000){"Richiesta non valida"}
         reserve(c)
         val messages=JSONArray()
@@ -92,7 +134,7 @@ internal object RouterEngine {
         if(chat)add("system",ChatPolicy.instruction)
         ChatPolicy.bounded(history,6,8000).forEach{add("user",it.user);add("assistant",it.assistant)}
         add("user",input)
-        val body=JSONObject().put("model",MODEL).put("messages",messages).put("max_tokens",limit)
+        val body=JSONObject().put("models",JSONArray(ChatPolicy.freeRouterModels)).put("messages",messages).put("max_tokens",limit)
             .put("temperature",0.3).put("stream",false)
             .put("provider",JSONObject().put("max_price",JSONObject().put("prompt",0).put("completion",0)))
         val connection=URL("https://openrouter.ai/api/v1/chat/completions").openConnection() as HttpURLConnection
@@ -111,27 +153,27 @@ internal object RouterEngine {
                 200->Unit
                 401,403->error("OpenRouter: chiave non valida o non autorizzata.")
                 402->error("OpenRouter: richiesta gratuita non disponibile per questo account. Nessun modello a pagamento viene usato.")
-                429->error("OpenRouter: quota o limite di frequenza raggiunto. Riprova più tardi.")
+                429->{val retry=connection.getHeaderField("Retry-After");connection.disconnect();rateError(c,apiKey,retry)}
                 else->error("OpenRouter: modello gratuito non disponibile (HTTP $code). Riprova più tardi.")
             }
-            val raw=connection.inputStream.bufferedReader(Charsets.UTF_8).use{reader->
-                val out=StringBuilder();val buf=CharArray(4096)
-                while(true){val n=reader.read(buf);if(n<0)break;check(out.length+n<=512_000){"Risposta troppo grande."};out.append(buf,0,n)}
-                out.toString()
+            val result=JSONObject(readBody(connection))
+            if(result.optJSONObject("error")?.optInt("code",0)==429){
+                val retry=connection.getHeaderField("Retry-After");connection.disconnect();rateError(c,apiKey,retry)
             }
-            val message=JSONObject(raw).optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")
-            return message?.optString("content","")?.trim()?.takeIf{it.isNotBlank()&&it!="null"}
+            val message=result.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")
+            val answer=message?.optString("content","")?.trim()?.takeIf{it.isNotBlank()&&it!="null"}
                 ?:error("OpenRouter: risposta vuota. Riprova.")
+            return Answer(answer,ChatPolicy.routerLabel(result.optString("model","")))
         }catch(e:java.io.IOException){throw IllegalStateException("OpenRouter: connessione non riuscita o tempo scaduto. Riprova.")}
         catch(e:org.json.JSONException){throw IllegalStateException("OpenRouter: risposta non valida. Riprova.")}
         finally{connection.disconnect()}
     }
-    fun generateChat(c:Context,input:String,history:List<ChatTurn>):String=synchronized(operation){
+    fun generateChat(c:Context,input:String,history:List<ChatTurn>):Answer=synchronized(operation){
         check(enabled(c)){"Gemma 4 online non attivo."}
         query(c,secret(c)?:error("Riconfigura la chiave OpenRouter."),input,history,true,2048)
     }
     fun generate(c:Context,prompt:String):String=synchronized(operation){
         check(enabled(c)){"Gemma 4 online non attivo."}
-        query(c,secret(c)?:error("Riconfigura la chiave OpenRouter."),prompt,emptyList(),false,2048)
+        query(c,secret(c)?:error("Riconfigura la chiave OpenRouter."),prompt,emptyList(),false,2048).text
     }
 }

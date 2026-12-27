@@ -8,12 +8,12 @@ internal object SharedInference {
     const val CLOUD="Gemini"
     const val ROUTER="Gemma 4"
     const val AUTO="auto"
-    private fun dispatch(c:Context,mode:String,cloudAllowed:Boolean,routerAllowed:Boolean,call:(String)->String):Result{
+    private fun dispatch(c:Context,mode:String,cloudAllowed:Boolean,routerAllowed:Boolean,call:(String)->Result):Result{
         val order=ChatPolicy.engineOrder(mode,LocalEngine.ready(c),cloudAllowed&&CloudEngine.enabled(c),routerAllowed&&RouterEngine.enabled(c))
         check(order.isNotEmpty()){"Nessun modello disponibile o autorizzato. Apri Modello in MDO AI."}
         var failure:Exception?=null
         order.forEachIndexed{index,engine->
-            try{return Result(call(engine),when(engine){"router"->ROUTER;"cloud"->CLOUD;else->LOCAL},index>0)}
+            try{return call(engine).copy(fallback=index>0)}
             catch(e:Exception){failure=e}
         }
         throw (failure?:IllegalStateException("Nessuna risposta disponibile."))
@@ -21,17 +21,17 @@ internal object SharedInference {
     fun generateChat(c:Context,input:String,history:List<ChatTurn>,mode:String,cloudAllowed:Boolean,routerAllowed:Boolean=false):Result{
         require(input.isNotBlank()&&input.length<=2000){"Messaggio non valido"}
         return dispatch(c,mode,cloudAllowed,routerAllowed){engine->when(engine){
-            "router"->RouterEngine.generateChat(c,input,history)
-            "cloud"->CloudEngine.generateChat(c,input,history)
-            else->LocalEngine.generateChat(c,input,history)
+            "router"->RouterEngine.generateChat(c,input,history).let{Result(it.text,it.engine)}
+            "cloud"->Result(CloudEngine.generateChat(c,input,history),CLOUD)
+            else->Result(LocalEngine.generateChat(c,input,history),LOCAL)
         }}
     }
     fun generate(c:Context,prompt:String,mode:String,cloudAllowed:Boolean,routerAllowed:Boolean=false):Result{
         require(prompt.isNotBlank()&&prompt.length<=12000){"Richiesta non valida"}
         return dispatch(c,mode,cloudAllowed,routerAllowed){engine->when(engine){
-            "router"->RouterEngine.generate(c,prompt)
-            "cloud"->CloudEngine.generate(c,prompt)
-            else->LocalEngine.generate(c,prompt)
+            "router"->Result(RouterEngine.generate(c,prompt),ROUTER)
+            "cloud"->Result(CloudEngine.generate(c,prompt),CLOUD)
+            else->Result(LocalEngine.generate(c,prompt),LOCAL)
         }}
     }
 }
