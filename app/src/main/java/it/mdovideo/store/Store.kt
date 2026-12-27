@@ -89,31 +89,31 @@ internal object Store {
     }
     const val OPEN_UPDATES = "it.mdovideo.store.OPEN_UPDATES"
     private const val AVAILABLE_CHANNEL = "available_updates"
-    fun readyNotified(c:Context,e:Entry)=prefs(c).getLong("ready_update:"+e.pkg,0)==e.code && hasPreparedApk(c,e)
-    private fun announceReadyUpdate(c:Context,e:Entry,file:File){
+    // Reissue old ready notifications that previously opened Android's installer directly.
+    private const val READY_ROUTE = 2
+    fun readyNotified(c:Context,e:Entry)=prefs(c).getLong("ready_update:"+e.pkg,0)==e.code &&
+        prefs(c).getInt("ready_route:"+e.pkg,0)==READY_ROUTE && hasPreparedApk(c,e)
+    private fun announceReadyUpdate(c:Context,e:Entry){
         if(readyNotified(c,e))return
         notifyChannel(c)
         val nm=c.getSystemService(NotificationManager::class.java)
         if(!notificationsAllowed(c)||!nm.areNotificationsEnabled()||
             nm.getNotificationChannel(AVAILABLE_CHANNEL).importance==NotificationManager.IMPORTANCE_NONE)return
-        val uri=androidx.core.content.FileProvider.getUriForFile(c,c.packageName+".updatefiles",file)
-        val view=Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive")
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        view.clipData=android.content.ClipData.newRawUri("APK verificato",uri)
-        // Do not hand the verified APK to an arbitrary third-party file opener.
-        val installer=c.packageManager.queryIntentActivities(view,PackageManager.MATCH_DEFAULT_ONLY or PackageManager.MATCH_SYSTEM_ONLY)
-            .firstOrNull{it.activityInfo.exported&&it.activityInfo.enabled&&it.activityInfo.packageName!=c.packageName}
-        val launch=if(installer!=null)view.setClassName(installer.activityInfo.packageName,installer.activityInfo.name)
-            else Intent(c,MainActivity::class.java).setAction(OPEN_UPDATES).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        // Explicit immutable PendingIntent to a private Activity. A notification
+        // tap is consent for this exact prepared update, not for arbitrary APKs.
+        val launch=Intent(c,ReadyUpdateActivity::class.java).setData(
+            android.net.Uri.Builder().scheme("mdostore").authority("ready-update")
+                .appendPath(e.pkg).appendPath(e.code.toString()).appendPath(e.sha).build()
+        ).putExtra("pkg",e.pkg).putExtra("version",e.code).putExtra("sha",e.sha)
         val open=PendingIntent.getActivity(c,e.pkg.hashCode(),launch,PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val notification=Notification.Builder(c,AVAILABLE_CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
             .setContentTitle(e.name+" · aggiornamento pronto")
-            .setContentText("Versione "+e.version+" scaricata e verificata")
+            .setContentText("Versione "+e.version+" verificata · tocca per installare")
             .setContentIntent(open).setAutoCancel(false)
-            .addAction(android.R.drawable.stat_sys_download_done,if(installer!=null)"Installa" else "Apri Store",open).build()
+            .addAction(android.R.drawable.stat_sys_download_done,"Installa",open).build()
         if(runCatching{nm.notify("available:"+e.pkg,1,notification)}.isSuccess)
-            prefs(c).edit().putLong("ready_update:"+e.pkg,e.code).apply()
+            prefs(c).edit().putLong("ready_update:"+e.pkg,e.code).putInt("ready_route:"+e.pkg,READY_ROUTE).apply()
     }
     private fun announceAvailableUpdates(c:Context,previous:List<Entry>,entries:List<Entry>){
         notifyChannel(c)
@@ -213,6 +213,13 @@ internal object Store {
     private fun signers(p:PackageInfo):Set<String>{val a=if(Build.VERSION.SDK_INT>=28)p.signingInfo?.apkContentsSigners else p.signatures;return a.orEmpty().map{sha(it.toByteArray())}.toSet()}
     fun update(c:Context,e:Entry)=info(c,e.pkg)?.let{code(it)<e.code}==true
     fun compatible(e:Entry)=Build.VERSION.SDK_INT>=e.min
+
+    // A prepared notification grants consent only to its exact catalog version.
+    fun readyNotificationEntry(c:Context,pkg:String,version:Long,sha:String):Entry?{
+        val entry=cached(c).firstOrNull{it.pkg==pkg&&it.code==version&&it.sha==sha}?:return null
+        val installed=info(c,pkg)?:return null
+        return entry.takeIf{compatible(it)&&code(installed)<it.code&&signers(installed)==setOf(it.signer)&&hasPreparedApk(c,it)}
+    }
     fun sessionPending(c:Context,pkg:String):Boolean{
         val pi=c.packageManager.packageInstaller
         val tracked=prefs(c).getInt("session:"+pkg,-1)
@@ -335,13 +342,15 @@ internal object Store {
             }
         }
     }
-    fun request(c:Context,e:Entry){
+    fun request(c:Context,e:Entry,preparedUpdateOnly:Boolean=false){
         if(resetting.get()||sessionPending(c,e.pkg)||working.contains(e.pkg))return
         if(recentQueue[e.pkg]?.let{android.os.SystemClock.elapsedRealtime()-it<3000}==true)return
         recentQueue[e.pkg]=android.os.SystemClock.elapsedRealtime()
         prefs(c).edit().remove("declined:"+e.pkg).remove("retry:"+e.pkg).putBoolean("show:"+e.pkg,true).apply()
         status(c,e.pkg,"In coda…")
-        val w=OneTimeWorkRequestBuilder<ManualWorker>().setBackoffCriteria(BackoffPolicy.LINEAR,10,TimeUnit.SECONDS).addTag(JOB_TAG).addTag(PKG_TAG+e.pkg).setInputData(workDataOf("pkg" to e.pkg)).setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build()
+        val input=if(preparedUpdateOnly)workDataOf("pkg" to e.pkg,"ready_version" to e.code,"ready_sha" to e.sha) else workDataOf("pkg" to e.pkg)
+        val w=OneTimeWorkRequestBuilder<ManualWorker>().setBackoffCriteria(BackoffPolicy.LINEAR,10,TimeUnit.SECONDS).addTag(JOB_TAG).addTag(PKG_TAG+e.pkg).setInputData(input)
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(if(preparedUpdateOnly)NetworkType.NOT_REQUIRED else NetworkType.CONNECTED).build()).build()
         WorkManager.getInstance(c).enqueueUniqueWork("install:"+e.pkg,ExistingWorkPolicy.KEEP,w)
     }
     fun requestBatch(c:Context,entries:List<Entry>){
@@ -475,10 +484,10 @@ internal object Store {
         setSchedule(c)
         return result
     }
-    @Synchronized fun submit(c:Context,e:Entry,automatic:Boolean,prepareOnly:Boolean=false,stopped:()->Boolean):Boolean {
+    @Synchronized fun submit(c:Context,e:Entry,automatic:Boolean,prepareOnly:Boolean=false,preparedUpdateOnly:Boolean=false,stopped:()->Boolean):Boolean {
         if(resetting.get()||stopped())return false
         if(!prepareOnly){pruneOrphanSessions(c);if(anySessionPending(c))return false}
-        install(c,e,automatic,prepareOnly=prepareOnly,stopped=stopped)
+        install(c,e,automatic,prepareOnly=prepareOnly,preparedUpdateOnly=preparedUpdateOnly,stopped=stopped)
         return true
     }
     fun awaitSession(c:Context,stopped:()->Boolean):Boolean {
@@ -493,12 +502,13 @@ internal object Store {
         }
         return true
     }
-    @Synchronized fun install(c:Context,e:Entry,automatic:Boolean,parent:Int=-1,prepareOnly:Boolean=false,stopped:()->Boolean){
+    @Synchronized fun install(c:Context,e:Entry,automatic:Boolean,parent:Int=-1,prepareOnly:Boolean=false,preparedUpdateOnly:Boolean=false,stopped:()->Boolean){
         check(!resetting.get()&&!stopped()){"Aggiornamento annullato"}
         require(!automatic||prepareOnly){"Gli aggiornamenti automatici devono attendere la conferma dalla notifica"}
         require(compatible(e)){"Android non compatibile"}
         if(!prepareOnly)require(c.packageManager.canRequestPackageInstalls()){ "Abilita installazione app da questa fonte" }
         val installed=info(c,e.pkg)
+        if(preparedUpdateOnly)require(installed!=null){"App non più installata: apri lo Store"}
         if(installed!=null&&code(installed)>=e.code){clearDownloads(c,e.pkg,e.code);status(c,e.pkg,"Aggiornata");return}
         if(automatic&&(installed==null||!auto(c)||!enabled(c,e)))return
         if(automatic&&!prepareOnly&&!silentEligible(c,e)){status(c,e.pkg,"Richiede passaggio allo store o compatibilità Android");return}
@@ -511,6 +521,7 @@ internal object Store {
         try{
             migrateDownload(c,e,tmp)
             if(!verifyFile(tmp,e)){
+            check(!preparedUpdateOnly){"APK preparato non più valido: apri lo Store per scaricarlo di nuovo"}
             clearDownloads(c,e.pkg)
             val md=MessageDigest.getInstance("SHA-256");val con=URL(e.url).openConnection() as HttpURLConnection
             con.connectTimeout=15000;con.readTimeout=30000
@@ -523,10 +534,11 @@ internal object Store {
             require(apk.packageName==e.pkg&&code(apk)==e.code&&signers(apk)==setOf(e.signer)){"Identità, versione o firma APK non valida"}
             if(stopped()||(automatic&&(!auto(c)||!enabled(c,e)||info(c,e.pkg)==null))){status(c,e.pkg,"Rimandato");return}
             val current=info(c,e.pkg)
+            if(preparedUpdateOnly)require(current!=null){"App non più installata: aggiornamento annullato"}
             if(current!=null&&code(current)>=e.code){clearDownloads(c,e.pkg,e.code);status(c,e.pkg,"Aggiornata");return}
             if(current!=null)require(signers(current)==setOf(e.signer)){"Firma installata cambiata"}
             if(automatic&&current==null)return
-            if(prepareOnly){status(c,e.pkg,"APK verificato · pronto per installazione");announceReadyUpdate(c,e,tmp);return}
+            if(prepareOnly){status(c,e.pkg,"APK verificato · pronto per installazione");announceReadyUpdate(c,e);return}
             if(parent<0 && e.pkg!=ShizukuBootstrap.PKG && SilentInstaller.available(c)){
                 status(c,e.pkg,"Installazione silenziosa tramite Shizuku…")
                 try {
@@ -536,6 +548,7 @@ internal object Store {
                         check(done!=null&&code(done)>=e.code&&signers(done)==setOf(e.signer)){"Installazione Shizuku da verificare"}
                         clearDownloads(c,e.pkg,e.code)
                         status(c,e.pkg,"Installata · aggiornata")
+                        c.getSystemService(NotificationManager::class.java).cancel("available:"+e.pkg,1)
                         prefs(c).edit().remove("declined:"+e.pkg).remove("retry:"+e.pkg).apply()
                         return
                     }
@@ -543,7 +556,7 @@ internal object Store {
                     // A lost Binder after submission is not proof of failure.
                     val done=info(c,e.pkg)
                     if(done!=null&&code(done)>=e.code&&signers(done)==setOf(e.signer)){
-                        clearDownloads(c,e.pkg,e.code);status(c,e.pkg,"Installata · aggiornata");return
+                        clearDownloads(c,e.pkg,e.code);status(c,e.pkg,"Installata · aggiornata");c.getSystemService(NotificationManager::class.java).cancel("available:"+e.pkg,1);return
                     }
                     throw IllegalStateException("Installazione Shizuku non confermata: "+(ex.message?:"errore")+
                         ". Riprova o disattiva Shizuku nelle Opzioni.",ex)
@@ -592,10 +605,16 @@ class ManualWorker(c:Context,p:WorkerParameters):Worker(c,p){override fun doWork
     val c=applicationContext
     val pkg=inputData.getString("pkg")?:return Result.failure()
     return try{
-        val entry=Store.manualEntry(c,pkg)?:Store.refresh(c).firstOrNull{it.pkg==pkg}?:error("App non disponibile nel catalogo")
+        val expectedVersion=inputData.getLong("ready_version",-1)
+        val preparedOnly=expectedVersion>0
+        if(preparedOnly&&Store.info(c,pkg)?.let{Store.code(it)>=expectedVersion}==true)return Result.success()
+        val entry=if(preparedOnly) {
+            Store.readyNotificationEntry(c,pkg,expectedVersion,inputData.getString("ready_sha").orEmpty())
+                ?:error("Aggiornamento della notifica non più disponibile: apri lo Store")
+        }else Store.manualEntry(c,pkg)?:Store.refresh(c).firstOrNull{it.pkg==pkg}?:error("App non disponibile nel catalogo")
         if(Store.info(c,pkg)?.let{Store.code(it)>=entry.code}==true)return Result.success()
         if(Store.sessionPending(c,pkg))return Result.success()
-        if(!Store.submit(c,entry,false){isStopped})return if(Store.waitingForAndroid(c,pkg,runAttemptCount))Result.retry() else Result.success()
+        if(!Store.submit(c,entry,false,preparedUpdateOnly=preparedOnly){isStopped})return if(Store.waitingForAndroid(c,pkg,runAttemptCount))Result.retry() else Result.success()
         Result.success()
     }catch(e:Exception){Store.status(c,pkg,"Installazione non riuscita: "+(e.message?:"errore"));Result.failure()}
 }}
