@@ -210,6 +210,15 @@ internal object AppGuides {
                 GuideStep("Confronta i risultati", "Apri il dettaglio e imposta la commissione per leggere la stima del netto.")
             )
         ),
+        "Magazzino Marco" to AppGuide(
+            "Organizza il tuo inventario personale con immagini, quantità, categorie e ubicazioni.",
+            "Riunisci gli articoli in un archivio e individua dove sono conservati. Ogni utente può collegare il proprio repository GitHub privato per salvare e sincronizzare i dati.",
+            listOf(
+                GuideStep("Configura l’archivio", "Collega un tuo repository privato seguendo le istruzioni dell’app."),
+                GuideStep("Registra gli articoli", "Inserisci le informazioni degli oggetti: nome, quantità, categoria e immagini."),
+                GuideStep("Organizza il magazzino", "Assegna ambienti e ubicazioni e consulta l’inventario per ritrovare gli articoli.")
+            )
+        ),
         "InTempo" to AppGuide(
             "Scopri quando iniziare a prepararti e quando partire per gli eventi in calendario.",
             "L’app combina orario dell’appuntamento, preparazione, viaggio e margine per il parcheggio. Il conto alla rovescia ti accompagna fino alla partenza.",
