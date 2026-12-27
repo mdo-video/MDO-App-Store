@@ -90,6 +90,8 @@ class MainActivity:ComponentActivity(){
         val routerGrants=remember{mutableStateMapOf<String,Boolean>()}
         val freeGrants=remember{mutableStateMapOf<String,Boolean>()}
         val visionGrants=remember{mutableStateMapOf<String,Boolean>()}
+        val dataGrants=remember{mutableStateMapOf<String,Boolean>()}
+        val offlineModes=remember{mutableStateMapOf<String,Boolean>()}
         val chatPrefs=remember{getSharedPreferences("chat_ui",MODE_PRIVATE)}
         var mode by rememberSaveable{mutableStateOf(ChatPolicy.preferredMode(chatPrefs.getString("mode",null),ready,cloudEnabled,routerEnabled,freeEnabled))}
         LaunchedEffect(ready,cloudEnabled,routerEnabled,freeEnabled){mode=ChatPolicy.preferredMode(mode,ready,cloudEnabled,routerEnabled,freeEnabled)}
@@ -98,7 +100,7 @@ class MainActivity:ComponentActivity(){
         val requestingPackage=remember{callingPackage?.takeIf{it in Clients.packages}}
         var askClient by rememberSaveable{mutableStateOf(requestingPackage!=null&&!Clients.allowed(this,requestingPackage))}
         var cloudConsent by rememberSaveable{mutableStateOf(false)}
-        LaunchedEffect(Unit){Clients.packages.keys.forEach{grants[it]=Clients.allowed(this@MainActivity,it);cloudGrants[it]=CloudEngine.allowed(this@MainActivity,it);routerGrants[it]=RouterEngine.allowed(this@MainActivity,it);freeGrants[it]=RouterEngine.freeAllowed(this@MainActivity,it);visionGrants[it]=Clients.visionAllowed(this@MainActivity,it)}}
+        LaunchedEffect(Unit){Clients.packages.keys.forEach{grants[it]=Clients.allowed(this@MainActivity,it);cloudGrants[it]=CloudEngine.allowed(this@MainActivity,it);routerGrants[it]=RouterEngine.allowed(this@MainActivity,it);freeGrants[it]=RouterEngine.freeAllowed(this@MainActivity,it);visionGrants[it]=Clients.visionAllowed(this@MainActivity,it);dataGrants[it]=Clients.dataAllowed(this@MainActivity,it);offlineModes[it]=Clients.offlineOnly(this@MainActivity,it)}}
         val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
             if(uri!=null&&!occupied){
                 ModelDownload.reset();busy=true;status="Importazione e verifica del modello";progress=0
@@ -273,11 +275,22 @@ class MainActivity:ComponentActivity(){
                             }}
                             if(tab==1||(!ready&&!cloudEnabled&&!routerEnabled))Card(shape=RoundedCornerShape(24.dp),colors=CardDefaults.cardColors(containerColor=colors.surfaceContainer),border=androidx.compose.foundation.BorderStroke(1.dp,colors.outlineVariant)){Column(Modifier.padding(16.dp)){
                                 Text("App collegate",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
-                                Text("Le chiavi rimangono in MDO AI. Attiva solo i motori e i tipi di dati che vuoi condividere per ogni app.",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                                Text("Un’unica configurazione. Auto sceglie i motori già autorizzati, senza concedere nuovi accessi a foto o dati.",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                                OutlinedButton(onClick={runCatching{Clients.packages.keys.filter{it!="it.mdovideo.skip"&&Clients.allowed(this@MainActivity,it)}.forEach{Clients.setOffline(this@MainActivity,it,false);offlineModes[it]=false}}.onFailure{status=it.message.orEmpty()}},modifier=Modifier.fillMaxWidth(),enabled=grants.any{(pkg,allowed)->allowed&&pkg!="it.mdovideo.skip"}){Text("Imposta Auto per tutte le app collegate")}
+                                Text("Le app aggiornate seguono la modalità qui impostata.",style=MaterialTheme.typography.labelSmall,color=colors.onSurfaceVariant)
                                 Clients.packages.forEach{(pkg,name)->
                                     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
                                         Text(name,Modifier.weight(1f))
-                                        Switch(checked=grants[pkg]==true,enabled=Clients.fingerprint(this@MainActivity,pkg)!=null,onCheckedChange={v->runCatching{Clients.set(this@MainActivity,pkg,v)}.onSuccess{grants[pkg]=v;if(!v){CloudEngine.setAllowed(this@MainActivity,pkg,false);cloudGrants[pkg]=false;RouterEngine.setAllowed(this@MainActivity,pkg,false);routerGrants[pkg]=false;RouterEngine.setFreeAllowed(this@MainActivity,pkg,false);freeGrants[pkg]=false;Clients.setVision(this@MainActivity,pkg,false);visionGrants[pkg]=false}}.onFailure{status=it.message.orEmpty()}})
+                                        Switch(checked=grants[pkg]==true,enabled=Clients.fingerprint(this@MainActivity,pkg)!=null,onCheckedChange={v->runCatching{Clients.set(this@MainActivity,pkg,v)}.onSuccess{grants[pkg]=v;if(!v){CloudEngine.setAllowed(this@MainActivity,pkg,false);cloudGrants[pkg]=false;RouterEngine.setAllowed(this@MainActivity,pkg,false);routerGrants[pkg]=false;RouterEngine.setFreeAllowed(this@MainActivity,pkg,false);freeGrants[pkg]=false;Clients.setVision(this@MainActivity,pkg,false);visionGrants[pkg]=false;dataGrants[pkg]=false;offlineModes[pkg]=false}else{offlineModes[pkg]=Clients.offlineOnly(this@MainActivity,pkg);dataGrants[pkg]=Clients.dataAllowed(this@MainActivity,pkg)}}.onFailure{status=it.message.orEmpty()}})
+                                    }
+                                    if(grants[pkg]==true&&pkg!="it.mdovideo.skip"){
+                                        Row(Modifier.fillMaxWidth().padding(start=12.dp),verticalAlignment=Alignment.CenterVertically){
+                                            Column(Modifier.weight(1f)){
+                                                Text(if(offlineModes[pkg]==true)"Solo offline" else "MDO AI Auto",style=MaterialTheme.typography.bodyMedium)
+                                                Text(if(offlineModes[pkg]==true)"Blocca ogni richiesta online di questa app." else "Seleziona automaticamente i motori autorizzati.",style=MaterialTheme.typography.labelSmall,color=colors.onSurfaceVariant)
+                                            }
+                                            Switch(checked=offlineModes[pkg]!=true,onCheckedChange={v->runCatching{Clients.setOffline(this@MainActivity,pkg,!v)}.onSuccess{offlineModes[pkg]=!v}.onFailure{status=it.message.orEmpty()}})
+                                        }
                                     }
                                     if(routerConfigured&&grants[pkg]==true&&pkg!="it.mdovideo.skip"){
                                         Row(Modifier.fillMaxWidth().padding(start=12.dp),verticalAlignment=Alignment.CenterVertically){
@@ -305,6 +318,13 @@ class MainActivity:ComponentActivity(){
                                             Text("Consenti l'elaborazione delle foto dai motori online autorizzati, solo su richiesta dell'app.",style=MaterialTheme.typography.labelSmall,color=colors.onSurfaceVariant)
                                         }
                                         Switch(checked=visionGrants[pkg]==true,onCheckedChange={v->runCatching{Clients.setVision(this@MainActivity,pkg,v)}.onSuccess{visionGrants[pkg]=v}.onFailure{status="Impossibile aggiornare il consenso."}})
+                                    }
+                                    if(grants[pkg]==true&&pkg in setOf("app.acqua","com.promptbox"))Row(Modifier.fillMaxWidth().padding(start=12.dp),verticalAlignment=Alignment.CenterVertically){
+                                        Column(Modifier.weight(1f)){
+                                            Text(if(pkg=="app.acqua")"Riepilogo diario online" else "Documenti online",style=MaterialTheme.typography.bodySmall)
+                                            Text(if(pkg=="app.acqua")"Consenti l’uso del riepilogo delle bevute e dell’obiettivo nella chat online." else "Consenti l’elaborazione del testo degli allegati della chat online.",style=MaterialTheme.typography.labelSmall,color=colors.onSurfaceVariant)
+                                        }
+                                        Switch(checked=dataGrants[pkg]==true,onCheckedChange={v->runCatching{Clients.setData(this@MainActivity,pkg,v)}.onSuccess{dataGrants[pkg]=v}.onFailure{status="Impossibile aggiornare il consenso."}})
                                     }
                                     if(pkg=="it.mdovideo.skip"&&grants[pkg]==true)Text("Solo offline per le analisi in background.",style=MaterialTheme.typography.labelSmall,color=colors.onSurfaceVariant)
                                 }

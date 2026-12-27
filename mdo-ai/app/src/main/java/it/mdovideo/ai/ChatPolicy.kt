@@ -56,6 +56,7 @@ internal object ChatPolicy {
         }
         return recent.asReversed()
     }
+    fun linkedOffline(pkg:String,stored:String?):Boolean=pkg=="it.mdovideo.skip"||stored=="offline"
     fun preferredMode(saved:String?,localReady:Boolean,cloudEnabled:Boolean,routerEnabled:Boolean=false,freeEnabled:Boolean=false):String=when{
         !cloudEnabled&&!routerEnabled->"local"
         saved=="local"&&localReady->"local"
