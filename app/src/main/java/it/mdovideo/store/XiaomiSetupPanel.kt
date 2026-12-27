@@ -20,6 +20,7 @@ private const val ABORT = "xiaomi_install_setup_abort"
 @Composable
 internal fun XiaomiSetupPanel(
     authorized: Boolean,
+    silentEnabled: Boolean,
     onTest: () -> Unit,
     onUseStandard: () -> Unit
 ) {
@@ -86,9 +87,9 @@ internal fun XiaomiSetupPanel(
                 Text("Se compare ancora la conferma «Installa tramite USB», HyperOS richiede una configurazione aggiuntiva.", style = secondary)
                 Text("La guida apre i menu del telefono, senza terminale o app aggiuntive. La modifica è facoltativa e riguarda tutte le installazioni tramite ADB, non solo lo Store. Riduce una protezione di sistema; puoi mantenere le conferme.", style = secondary)
                 Text("Disattivare temporaneamente l'ottimizzazione di sistema può ripristinare alcuni permessi delle app. Non è garantito che funzioni su ogni versione.", style = secondary, color = colors.onSurfaceVariant)
-                Button(onClick = { begin(false) }, enabled = authorized, modifier = Modifier.fillMaxWidth()) { Text("Ho capito, avvia configurazione") }
+                Button(onClick = { begin(false) }, enabled = authorized && silentEnabled, modifier = Modifier.fillMaxWidth()) { Text("Ho capito, avvia configurazione") }
                 if (!authorized) Text("Prima completa l'autorizzazione di Shizuku.", style = secondary)
-                OutlinedButton(onClick = onUseStandard, modifier = Modifier.fillMaxWidth()) { Text("Mantieni installazione standard") }
+                if (silentEnabled) OutlinedButton(onClick = onUseStandard, modifier = Modifier.fillMaxWidth()) { Text("Mantieni installazione standard") }
                 OutlinedButton(onClick = { begin(true) }, enabled = authorized, modifier = Modifier.fillMaxWidth()) { Text("Ripristina conferme Xiaomi") }
             }
             XiaomiSetup.DEVELOPER -> {
@@ -111,6 +112,7 @@ internal fun XiaomiSetupPanel(
                 Text("Riattiva l'ottimizzazione di sistema", fontWeight = FontWeight.SemiBold, color = colors.error)
                 Text("Torna nelle Opzioni sviluppatore e riattiva «Attiva l'ottimizzazione di sistema», anche se la configurazione non è riuscita. Non proseguire finché l'interruttore non è acceso.", style = secondary)
                 OutlinedButton(onClick = { openDeveloper() }, modifier = Modifier.fillMaxWidth()) { Text("Apri opzioni sviluppatore") }
+                if (aborted) Text("Se hai già modificato la voce nel menu Permessi, potrai ripristinare separatamente le conferme Xiaomi tramite questa guida.", style = secondary)
                 Button(onClick = {
                     if (aborted || reverting) {
                         go(XiaomiSetup.INTRO)
@@ -121,9 +123,9 @@ internal fun XiaomiSetupPanel(
             XiaomiSetup.TEST -> {
                 Text("Verifica l'installazione", fontWeight = FontWeight.SemiBold)
                 Text("Prova a installare o aggiornare una tua app dal catalogo. Non installiamo nulla automaticamente per il test. Se non appare alcuna conferma Xiaomi e l'app si installa, torna qui e conferma.", style = secondary)
-                Button(onClick = onTest, enabled = authorized, modifier = Modifier.fillMaxWidth()) { Text("Apri catalogo per il test") }
-                OutlinedButton(onClick = { go(XiaomiSetup.VERIFIED) }, modifier = Modifier.fillMaxWidth()) { Text("Test riuscito: nessuna finestra") }
-                OutlinedButton(onClick = { begin(false) }, enabled = authorized, modifier = Modifier.fillMaxWidth()) { Text("La finestra compare ancora") }
+                Button(onClick = onTest, enabled = authorized && silentEnabled, modifier = Modifier.fillMaxWidth()) { Text("Apri catalogo per il test") }
+                OutlinedButton(onClick = { go(XiaomiSetup.VERIFIED) }, enabled = authorized && silentEnabled, modifier = Modifier.fillMaxWidth()) { Text("Test riuscito: nessuna finestra") }
+                OutlinedButton(onClick = { begin(false) }, enabled = authorized && silentEnabled, modifier = Modifier.fillMaxWidth()) { Text("La finestra compare ancora") }
                 OutlinedButton(onClick = { begin(true) }, enabled = authorized, modifier = Modifier.fillMaxWidth()) { Text("Ripristina conferme Xiaomi") }
             }
             XiaomiSetup.VERIFIED -> {
