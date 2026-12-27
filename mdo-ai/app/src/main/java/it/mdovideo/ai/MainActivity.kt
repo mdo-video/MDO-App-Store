@@ -83,12 +83,14 @@ class MainActivity:ComponentActivity(){
         var cloudEnabled by remember{mutableStateOf(CloudEngine.enabled(this))}
         var routerConfigured by remember{mutableStateOf(RouterEngine.configured(this))}
         var routerEnabled by remember{mutableStateOf(RouterEngine.enabled(this))}
+        var freeEnabled by remember{mutableStateOf(RouterEngine.freeEnabled(this))}
+        var showFreeConsent by remember{mutableStateOf(false)}
         var showRouterSetup by remember{mutableStateOf(false)}
         var removeRouter by remember{mutableStateOf(false)}
         val routerGrants=remember{mutableStateMapOf<String,Boolean>()}
         val chatPrefs=remember{getSharedPreferences("chat_ui",MODE_PRIVATE)}
-        var mode by rememberSaveable{mutableStateOf(ChatPolicy.preferredMode(chatPrefs.getString("mode",null),ready,cloudEnabled,routerEnabled))}
-        LaunchedEffect(ready,cloudEnabled,routerEnabled){mode=ChatPolicy.preferredMode(mode,ready,cloudEnabled,routerEnabled)}
+        var mode by rememberSaveable{mutableStateOf(ChatPolicy.preferredMode(chatPrefs.getString("mode",null),ready,cloudEnabled,routerEnabled,freeEnabled))}
+        LaunchedEffect(ready,cloudEnabled,routerEnabled,freeEnabled){mode=ChatPolicy.preferredMode(mode,ready,cloudEnabled,routerEnabled,freeEnabled)}
         var activating by remember{mutableStateOf(false)}
         var cloudMessage by remember{mutableStateOf("")}
         val requestingPackage=remember{callingPackage?.takeIf{it in Clients.packages}}
@@ -109,9 +111,10 @@ class MainActivity:ComponentActivity(){
         val colors=if(isSystemInDarkTheme())darkColorScheme(primary=Color(0xFFA8ECDC),onPrimary=Color(0xFF123B36),primaryContainer=Color(0xFF17483F),onPrimaryContainer=Color(0xFFB9F5DD),background=Color(0xFF101B19),surface=Color(0xFF101B19),surfaceContainer=Color(0xFF1E2C29),surfaceContainerHigh=Color(0xFF243631),surfaceContainerHighest=Color(0xFF29413C),secondaryContainer=Color(0xFF29413C),onSecondaryContainer=Color(0xFFD8EDE6),outlineVariant=Color(0xFF344C46))else lightColorScheme(primary=Color(0xFF176B58),onPrimary=Color.White,primaryContainer=Color(0xFFD4F7E9),onPrimaryContainer=Color(0xFF153D34),background=Color(0xFFF4F9F6),surface=Color(0xFFF4F9F6),surfaceContainer=Color(0xFFE7F0EB),surfaceContainerHigh=Color(0xFFE1ECE5),surfaceContainerHighest=Color(0xFFDDECE4),secondaryContainer=Color(0xFFDDECE4),onSecondaryContainer=Color(0xFF234139),outlineVariant=Color(0xFFC5D5CD))
         val keyboardOpen=WindowInsets.ime.getBottom(LocalDensity.current)>0
         val focus=LocalFocusManager.current
-        val canSend=!occupied&&!activating&&prompt.isNotBlank()&&ChatPolicy.engineOrder(mode,ready,cloudEnabled,routerEnabled).isNotEmpty()
+        val canSend=!occupied&&!activating&&prompt.isNotBlank()&&ChatPolicy.engineOrder(mode,ready,cloudEnabled,routerEnabled,freeEnabled).isNotEmpty()
         fun selectMode(next:String){
             if(occupied||mode==next)return
+            if(next=="free"&&!freeEnabled){showFreeConsent=true;return}
             // Switching engines starts a new chat; private history is not migrated to other providers.
             messages.clear();status="";mode=next
             chatPrefs.edit().putString("mode",next).apply()
@@ -123,11 +126,12 @@ class MainActivity:ComponentActivity(){
             val selectedMode=mode
             val allowCloudAtSend=cloudEnabled
             val allowRouterAtSend=routerEnabled
+            val allowFreeAtSend=freeEnabled
             prompt="";status="";messages.add("Tu" to input);busy=true
             focus.clearFocus()
             scope.launch{
                 val answer=withContext(Dispatchers.IO){
-                    runCatching{SharedInference.generateChat(this@MainActivity,input,history,selectedMode,allowCloudAtSend,allowRouterAtSend)}
+                    runCatching{SharedInference.generateChat(this@MainActivity,input,history,selectedMode,allowCloudAtSend,allowRouterAtSend,allowFreeAtSend)}
                 }
                 answer.onSuccess{
                     messages.add(it.engine to it.text)
@@ -167,8 +171,10 @@ class MainActivity:ComponentActivity(){
                                 Text(if(tab==1)"Modelli AI" else "MDO AI",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
                                 if(!keyboardOpen)Text(when{
                                     tab==1->"Configurazione e app collegate"
+                                    mode=="free"&&freeEnabled->"Online gratis · OpenRouter"
                                     mode=="router"&&routerEnabled->"Gemma 4 · online"
                                     mode=="cloud"&&cloudEnabled->"Gemini · online"
+                                    mode=="auto"&&freeEnabled->"Auto · online gratis"
                                     mode=="auto"&&routerEnabled->"Auto · Gemma 4 online"
                                     mode=="auto"&&cloudEnabled->if(ready)"Auto · Gemini con alternativa locale" else "Auto · Gemini online"
                                     ready->"Gemma 3 1B · offline"
@@ -192,12 +198,28 @@ class MainActivity:ComponentActivity(){
                                 Text("Due varianti gratuite: 31B e 26B. Se la prima non è disponibile, viene provata la seconda. I messaggi vengono elaborati da OpenRouter e dai suoi fornitori.",style=MaterialTheme.typography.bodyMedium,color=colors.onSurfaceVariant)
                                 Button(onClick={
                                     if(routerEnabled){
-                                        RouterEngine.disable(this@MainActivity);routerEnabled=false
+                                        RouterEngine.disable(this@MainActivity);routerEnabled=false;freeEnabled=false
                                         mode=ChatPolicy.preferredMode("auto",ready,cloudEnabled,false);messages.clear();status=""
                                         chatPrefs.edit().putString("mode",mode).apply()
                                     }else showRouterSetup=true
                                 },enabled=!occupied&&!activating,modifier=Modifier.fillMaxWidth()){Text(if(routerEnabled)"Disattiva Gemma 4" else if(routerConfigured)"Verifica e attiva" else "Configura Gemma 4")}
                                 if(routerEnabled)Text("Tentativi disponibili nel limite locale oggi: "+RouterEngine.remaining(this@MainActivity)+" / "+RouterEngine.DAILY_LIMIT+". OpenRouter può applicare limiti ulteriori.",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                                if(routerEnabled){
+                                    HorizontalDivider(color=colors.outlineVariant)
+                                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                                        Column(Modifier.weight(1f)){
+                                            Text("Altri modelli gratuiti",style=MaterialTheme.typography.titleSmall)
+                                            Text("Usa il modello gratuito disponibile in Auto e Gratis. Solo nella chat MDO AI.",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                                        }
+                                        Switch(checked=freeEnabled,enabled=!occupied&&!activating,onCheckedChange={v->
+                                            if(v)showFreeConsent=true else{
+                                                RouterEngine.setFreeEnabled(this@MainActivity,false);freeEnabled=false
+                                                messages.clear();status="";if(mode=="free")mode="router"
+                                                chatPrefs.edit().putString("mode",mode).apply()
+                                            }
+                                        })
+                                    }
+                                }
                                 if(routerConfigured)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
                                     TextButton(onClick={showRouterSetup=true},enabled=!occupied&&!activating){Text("Sostituisci chiave")}
                                     TextButton(onClick={removeRouter=true},enabled=!occupied&&!activating){Text("Rimuovi chiave")}
@@ -238,7 +260,7 @@ class MainActivity:ComponentActivity(){
                                 Text(if(!configured)"Configura Gemini qui in MDO AI. Gemma rimane disponibile offline." else "Le richieste Gemini vengono elaborate da Google. Gemma rimane indipendente e offline.",style=MaterialTheme.typography.bodyMedium,color=colors.onSurfaceVariant)
                                 Button(onClick={
                                     if(!configured)showGeminiSetup=true
-                                    else if(cloudEnabled){CloudEngine.setEnabled(this@MainActivity,false);cloudEnabled=false;mode=ChatPolicy.preferredMode("auto",ready,false,routerEnabled);messages.clear();status="";cloudMessage=""}
+                                    else if(cloudEnabled){CloudEngine.setEnabled(this@MainActivity,false);cloudEnabled=false;mode=ChatPolicy.preferredMode("auto",ready,false,routerEnabled,freeEnabled);messages.clear();status="";cloudMessage=""}
                                     else{cloudGoogle=false;cloudConsent=true}
                                 },enabled=!occupied&&!activating,modifier=Modifier.fillMaxWidth()){Text(if(!configured)"Configura Gemini" else if(cloudEnabled)"Disattiva Gemini" else "Attiva Gemini")}
                                 if(configured)TextButton(onClick={showGeminiSetup=true},enabled=!occupied&&!activating,modifier=Modifier.fillMaxWidth()){Text("Configurazione Gemini")}
@@ -274,7 +296,7 @@ class MainActivity:ComponentActivity(){
                         }else{
                             if((cloudEnabled||routerEnabled)&&!keyboardOpen){
                                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                                    listOf("auto" to "Auto","router" to "Gemma 4","cloud" to "Gemini","local" to "Gemma offline").filter{(value,_)->value=="auto"||(value=="router"&&routerEnabled)||(value=="cloud"&&cloudEnabled)||(value=="local"&&ready)}.forEach{(value,label)->
+                                    listOf("auto" to "Auto","free" to "Gratis","router" to "Gemma 4","cloud" to "Gemini","local" to "Offline").filter{(value,_)->value=="auto"||((value=="router"||value=="free")&&routerEnabled)||(value=="cloud"&&cloudEnabled)||(value=="local"&&ready)}.forEach{(value,label)->
                                         FilterChip(selected=mode==value,onClick={selectMode(value)},label={Text(label)},enabled=!occupied&&(value!="local"||ready),
                                             shape=RoundedCornerShape(24.dp),colors=FilterChipDefaults.filterChipColors(selectedContainerColor=colors.primaryContainer,selectedLabelColor=colors.onPrimaryContainer))
                                     }
@@ -295,9 +317,10 @@ class MainActivity:ComponentActivity(){
                                         Text("Come posso aiutarti?",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.SemiBold,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
                                         Spacer(Modifier.height(8.dp))
                                         Text(when(mode){
+                                            "free"->"OpenRouter sceglie un modello gratuito disponibile, senza download."
                                             "router"->"Gemma 4 risponde online, senza scaricare il modello."
                                             "cloud"->"Gemini elabora le domande online."
-                                            "auto"->if(routerEnabled)"Gemma 4 online, con gli altri modelli attivi come alternativa." else if(ready)"Gemini online, con Gemma offline se disponibile." else "Gemini elabora le domande online."
+                                            "auto"->if(freeEnabled)"Modello gratuito online, con gli altri motori attivi come alternativa." else if(routerEnabled)"Gemma 4 online, con gli altri modelli attivi come alternativa." else if(ready)"Gemini online, con Gemma offline se disponibile." else "Gemini elabora le domande online."
                                             else->"Gemma 1B lavora sul dispositivo. È un modello leggero e può sbagliare."
                                         },style=MaterialTheme.typography.bodyMedium,color=colors.onSurfaceVariant,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
                                     }
@@ -376,9 +399,21 @@ class MainActivity:ComponentActivity(){
                     }
                 }
             }
+            if(showFreeConsent)AlertDialog(
+                onDismissRequest={showFreeConsent=false},
+                title={Text("Usare altri modelli gratuiti?")},
+                text={Text("OpenRouter sceglierà un modello gratuito disponibile, anche diverso da Gemma. I messaggi saranno elaborati dai fornitori di OpenRouter; il modello utilizzato comparirà nella risposta. Nessun modello a pagamento. L'autorizzazione vale solo per la chat MDO AI.")},
+                confirmButton={TextButton(onClick={
+                    RouterEngine.setFreeEnabled(this@MainActivity,true);freeEnabled=true;showFreeConsent=false
+                    messages.clear();status="";mode="free";tab=0
+                    chatPrefs.edit().putString("mode","free").apply()
+                }){Text("Attiva Gratis")}},
+                dismissButton={TextButton(onClick={showFreeConsent=false}){Text("Annulla")}}
+            )
             if(showRouterSetup)RouterSetupDialog(this@MainActivity,onDismiss={showRouterSetup=false},onChanged={quota->
                 routerConfigured=RouterEngine.configured(this@MainActivity)
                 routerEnabled=RouterEngine.enabled(this@MainActivity)
+                freeEnabled=RouterEngine.freeEnabled(this@MainActivity)
                 Clients.packages.keys.forEach{routerGrants[it]=RouterEngine.allowed(this@MainActivity,it)}
                 if(routerEnabled){mode="router";chatPrefs.edit().putString("mode","router").apply();messages.clear();status=when{quota==0->"Chiave verificata. Quota gratuita dell’account OpenRouter esaurita: riprova dopo il ripristino.";quota!=null->"Chiave verificata · "+quota+" richieste gratuite nell’account. Invia un messaggio per provare Gemma 4.";else->"Chiave verificata. Invia un messaggio per provare Gemma 4."};tab=0}
             })
@@ -387,7 +422,7 @@ class MainActivity:ComponentActivity(){
                 title={Text("Rimuovere la chiave OpenRouter?")},
                 text={Text("Disattiva Gemma 4 su questo dispositivo e revoca tutte le autorizzazioni OpenRouter delle app collegate. Non revoca la chiave dal tuo account OpenRouter.")},
                 confirmButton={TextButton(onClick={
-                    RouterEngine.remove(this@MainActivity);routerConfigured=false;routerEnabled=false;removeRouter=false
+                    RouterEngine.remove(this@MainActivity);routerConfigured=false;routerEnabled=false;freeEnabled=false;removeRouter=false
                     Clients.packages.keys.forEach{routerGrants[it]=false}
                     messages.clear();status="";mode=ChatPolicy.preferredMode("auto",ready,cloudEnabled,false)
                     chatPrefs.edit().putString("mode",mode).apply()
@@ -398,7 +433,7 @@ class MainActivity:ComponentActivity(){
                 configured=CloudEngine.configured(this@MainActivity)
                 sourceLabel=GeminiConfiguration.label(this@MainActivity)
                 googleAvailable=GeminiConfiguration.webClientId(this@MainActivity)!=null
-                cloudEnabled=false;mode=ChatPolicy.preferredMode("auto",ready,false,routerEnabled);messages.clear()
+                cloudEnabled=false;mode=ChatPolicy.preferredMode("auto",ready,false,routerEnabled,freeEnabled);messages.clear()
                 Clients.packages.keys.forEach{cloudGrants[it]=CloudEngine.allowed(this@MainActivity,it)}
                 cloudMessage=if(configured)"Configurazione salvata. Attiva Gemini per verificarla." else "Configurazione personale rimossa."
             })
@@ -444,7 +479,7 @@ class MainActivity:ComponentActivity(){
         Column(Modifier.fillMaxWidth().padding(end=8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
                 Image(painterResource(R.drawable.ai_icon),null,Modifier.size(25.dp).clip(RoundedCornerShape(8.dp)))
-                Text(when(who){"Gemma"->"Gemma · offline";"Gemma 4","Gemma 4 31B","Gemma 4 26B"->who+" · online";else->"Gemini · online"},style=MaterialTheme.typography.labelMedium,fontWeight=FontWeight.SemiBold,color=colors.primary)
+                Text(when {who=="Gemma"->"Gemma · offline";who.startsWith("Gemma 4")||who.startsWith("OpenRouter · ")->who+" · online";else->"Gemini · online"},style=MaterialTheme.typography.labelMedium,fontWeight=FontWeight.SemiBold,color=colors.primary)
             }
             SelectionContainer{Text(message,Modifier.padding(start=2.dp),style=MaterialTheme.typography.bodyLarge,color=colors.onSurface)}
         }

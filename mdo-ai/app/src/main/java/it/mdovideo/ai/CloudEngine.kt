@@ -92,7 +92,7 @@ internal object CloudEngine {
             require(googleToken==null)
             val key=GeminiConfiguration.personalKey(c)?:error("Chiave personale non leggibile. Riconfigura Gemini.")
             reserve(c)
-            return PersonalGemini.generate(key,prompt,limit,history,if(chat)ChatPolicy.instruction else null)
+            return PersonalGemini.generate(key,prompt,limit,history,if(chat)ChatPolicy.currentInstruction() else null)
         }
         val instance=app(c)
         try{authenticate(instance,googleToken)}catch(e:Exception){throw IllegalStateException("Firebase: autenticazione o App Check non riusciti. Verifica la configurazione del progetto.",e)}
@@ -103,7 +103,7 @@ internal object CloudEngine {
                     val model=Firebase.ai(app=instance,backend=GenerativeBackend.googleAI()).generativeModel(
                         modelName=MODEL,
                         generationConfig=generationConfig {temperature=0.2f;maxOutputTokens=limit},
-                        systemInstruction=if(chat)content {text(ChatPolicy.instruction)} else null
+                        systemInstruction=if(chat)content {text(ChatPolicy.currentInstruction())} else null
                     )
                     val response=if(chat){
                         val turns=history.flatMap{turn->listOf(

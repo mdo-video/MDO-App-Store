@@ -133,11 +133,11 @@ internal object LocalEngine {
             // Gemma 3 expects alternating user/model turns, not a standalone system role.
             val initial=recent.flatMapIndexed{index,turn->
                 listOf(
-                    Message.user(if(index==0)ChatPolicy.instruction+"\n\n"+turn.user else turn.user),
+                    Message.user(if(index==0)ChatPolicy.currentInstruction()+"\n\n"+turn.user else turn.user),
                     Message.model(turn.assistant)
                 )
             }
-            val question=if(initial.isEmpty())ChatPolicy.instruction+"\n\n"+input else input
+            val question=if(initial.isEmpty())ChatPolicy.currentInstruction()+"\n\n"+input else input
             val config=ConversationConfig(
                 initialMessages=initial,
                 samplerConfig=SamplerConfig(topK=20,topP=0.9,temperature=0.15),

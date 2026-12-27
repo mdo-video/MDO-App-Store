@@ -51,7 +51,7 @@ internal fun RouterSetupDialog(activity:Activity,onDismiss:()->Unit,onChanged:(I
                 Checkbox(checked=consent,onCheckedChange={consent=it},enabled=!working)
                 Text("Acconsento all'elaborazione dei messaggi da parte di OpenRouter e dei suoi fornitori.",style=MaterialTheme.typography.bodySmall)
             }
-            Text("Chiave cifrata sul dispositivo. OpenRouter usa solo le due varianti gratuite di Gemma 4. In Auto gli altri motori già attivati possono intervenire come alternativa.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Chiave cifrata sul dispositivo. Gemma 4 usa solo le due varianti gratuite. Gli altri modelli gratuiti richiedono un’autorizzazione separata. In Auto gli altri motori già attivati possono intervenire come alternativa.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
             if(working)LinearProgressIndicator(Modifier.fillMaxWidth())
             if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
         }},

@@ -8,8 +8,8 @@ internal object SharedInference {
     const val CLOUD="Gemini"
     const val ROUTER="Gemma 4"
     const val AUTO="auto"
-    private fun dispatch(c:Context,mode:String,cloudAllowed:Boolean,routerAllowed:Boolean,call:(String)->Result):Result{
-        val order=ChatPolicy.engineOrder(mode,LocalEngine.ready(c),cloudAllowed&&CloudEngine.enabled(c),routerAllowed&&RouterEngine.enabled(c))
+    private fun dispatch(c:Context,mode:String,cloudAllowed:Boolean,routerAllowed:Boolean,freeChatAllowed:Boolean=false,call:(String)->Result):Result{
+        val order=ChatPolicy.engineOrder(mode,LocalEngine.ready(c),cloudAllowed&&CloudEngine.enabled(c),routerAllowed&&RouterEngine.enabled(c),freeChatAllowed&&RouterEngine.freeEnabled(c))
         check(order.isNotEmpty()){"Nessun modello disponibile o autorizzato. Apri Modello in MDO AI."}
         var failure:Exception?=null
         order.forEachIndexed{index,engine->
@@ -18,9 +18,10 @@ internal object SharedInference {
         }
         throw (failure?:IllegalStateException("Nessuna risposta disponibile."))
     }
-    fun generateChat(c:Context,input:String,history:List<ChatTurn>,mode:String,cloudAllowed:Boolean,routerAllowed:Boolean=false):Result{
+    fun generateChat(c:Context,input:String,history:List<ChatTurn>,mode:String,cloudAllowed:Boolean,routerAllowed:Boolean=false,freeChatAllowed:Boolean=false):Result{
         require(input.isNotBlank()&&input.length<=2000){"Messaggio non valido"}
-        return dispatch(c,mode,cloudAllowed,routerAllowed){engine->when(engine){
+        return dispatch(c,mode,cloudAllowed,routerAllowed,freeChatAllowed){engine->when(engine){
+            "free"->RouterEngine.generateFreeChat(c,input,history).let{Result(it.text,it.engine)}
             "router"->RouterEngine.generateChat(c,input,history).let{Result(it.text,it.engine)}
             "cloud"->Result(CloudEngine.generateChat(c,input,history),CLOUD)
             else->Result(LocalEngine.generateChat(c,input,history),LOCAL)

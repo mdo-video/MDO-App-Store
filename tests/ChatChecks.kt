@@ -22,5 +22,13 @@ fun main(){
     check(ChatPolicy.routerLabel("google/gemma-4-31b-it-20260402:free")=="Gemma 4 31B")
     check(ChatPolicy.routerLabel("google/gemma-4-26b-a4b-it:free")=="Gemma 4 26B")
     check(ChatPolicy.completed(listOf("Tu" to "test","Gemma 4 26B" to "ok"))==listOf(ChatTurn("test","ok")))
+    check(ChatPolicy.FREE_ROUTER=="openrouter/free")
+    check(ChatPolicy.engineOrder("auto",true,true,true,true)==listOf("free","cloud","local"))
+    check(ChatPolicy.engineOrder("router",true,true,true,true)==listOf("router"))
+    check(ChatPolicy.engineOrder("free",true,true,true,false).isEmpty())
+    check(ChatPolicy.preferredMode("free",false,false,true,true)=="free")
+    check(ChatPolicy.freeRouterLabel("qwen/example:free")=="OpenRouter · qwen/example")
+    check(ChatPolicy.completed(listOf("Tu" to "test","OpenRouter · qwen/example" to "ok"))==listOf(ChatTurn("test","ok")))
+    check(ChatPolicy.currentInstruction(java.time.ZonedDateTime.parse("2026-12-27T15:43:00+01:00[Europe/Rome]")).contains("domenica 27 dicembre 2026, 15:43"))
     println("Chat history and mode checks passed")
 }
