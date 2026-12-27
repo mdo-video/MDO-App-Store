@@ -18,13 +18,13 @@ internal object SharedInference {
         }
         throw (failure?:IllegalStateException("Nessuna risposta disponibile."))
     }
-    fun generateChat(c:Context,input:String,history:List<ChatTurn>,mode:String,cloudAllowed:Boolean,routerAllowed:Boolean=false,freeChatAllowed:Boolean=false):Result{
+    fun generateChat(c:Context,input:String,history:List<ChatTurn>,mode:String,cloudAllowed:Boolean,routerAllowed:Boolean=false,freeChatAllowed:Boolean=false,instruction:String=ChatPolicy.currentInstruction(),localInstruction:String=instruction):Result{
         require(input.isNotBlank()&&input.length<=2000){"Messaggio non valido"}
         return dispatch(c,mode,cloudAllowed,routerAllowed,freeChatAllowed&&RouterEngine.freeEnabled(c)){engine->when(engine){
-            "free"->RouterEngine.generateFreeChat(c,input,history).let{Result(it.text,it.engine)}
-            "router"->RouterEngine.generateChat(c,input,history).let{Result(it.text,it.engine)}
-            "cloud"->Result(CloudEngine.generateChat(c,input,history),CLOUD)
-            else->Result(LocalEngine.generateChat(c,input,history),LOCAL)
+            "free"->RouterEngine.generateFreeChat(c,input,history,instruction).let{Result(it.text,it.engine)}
+            "router"->RouterEngine.generateChat(c,input,history,instruction).let{Result(it.text,it.engine)}
+            "cloud"->Result(CloudEngine.generateChat(c,input,history,instruction),CLOUD)
+            else->Result(LocalEngine.generateChat(c,input,history,localInstruction),LOCAL)
         }}
     }
     fun generate(c:Context,prompt:String,mode:String,cloudAllowed:Boolean,routerAllowed:Boolean=false,freeAllowed:Boolean=false):Result{

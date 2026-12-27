@@ -1,6 +1,9 @@
 package it.mdovideo.ai
 
 fun main(){
+    check(ChatPolicy.linkedTurns(listOf("prima","seconda"),listOf("risposta","risposta due"))==listOf(ChatTurn("prima","risposta"),ChatTurn("seconda","risposta due")))
+    check(runCatching{ChatPolicy.linkedTurns(listOf("prima"),emptyList())}.isFailure)
+    check(ChatPolicy.linkedTurns(listOf(""),listOf("risposta")).isEmpty())
     val turns=ChatPolicy.completed(listOf("Tu" to "prima","Gemma" to "risposta","Tu" to "fallita","Tu" to "seconda","Gemini" to "risposta due","Tu" to "in attesa"))
     check(turns==listOf(ChatTurn("prima","risposta"),ChatTurn("seconda","risposta due")))
     check(ChatPolicy.bounded(turns,1,100)==listOf(turns.last()))

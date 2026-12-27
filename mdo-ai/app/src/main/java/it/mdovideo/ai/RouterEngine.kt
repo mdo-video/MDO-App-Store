@@ -139,12 +139,12 @@ internal object RouterEngine {
         Clients.packages.keys.forEach{edit.remove("client:"+it).remove("freeclient:"+it)}
         check(edit.commit())
     }
-    private fun query(c:Context,apiKey:String,input:String,history:List<ChatTurn>,chat:Boolean,limit:Int,freeRouter:Boolean=false,images:List<ByteArray> = emptyList()):Answer {
+    private fun query(c:Context,apiKey:String,input:String,history:List<ChatTurn>,chat:Boolean,limit:Int,freeRouter:Boolean=false,images:List<ByteArray> = emptyList(),instruction:String=ChatPolicy.currentInstruction()):Answer {
         require(input.isNotBlank()&&input.length<=12000){"Richiesta non valida"}
         reserve(c)
         val messages=JSONArray()
         fun add(role:String,content:String){messages.put(JSONObject().put("role",role).put("content",content))}
-        if(chat)add("system",ChatPolicy.currentInstruction())
+        if(chat)add("system",instruction)
         ChatPolicy.bounded(history,6,8000).forEach{add("user",it.user);add("assistant",it.assistant)}
         if(images.isEmpty())add("user",input) else{
             val parts=JSONArray().put(JSONObject().put("type","text").put("text",input))
@@ -187,13 +187,13 @@ internal object RouterEngine {
         catch(e:org.json.JSONException){throw IllegalStateException("OpenRouter: risposta non valida. Riprova.")}
         finally{connection.disconnect()}
     }
-    fun generateChat(c:Context,input:String,history:List<ChatTurn>):Answer=synchronized(operation){
+    fun generateChat(c:Context,input:String,history:List<ChatTurn>,instruction:String=ChatPolicy.currentInstruction()):Answer=synchronized(operation){
         check(enabled(c)){"Gemma 4 online non attivo."}
-        query(c,secret(c)?:error("Riconfigura la chiave OpenRouter."),input,history,true,2048)
+        query(c,secret(c)?:error("Riconfigura la chiave OpenRouter."),input,history,true,2048,instruction=instruction)
     }
-    fun generateFreeChat(c:Context,input:String,history:List<ChatTurn>):Answer=synchronized(operation){
+    fun generateFreeChat(c:Context,input:String,history:List<ChatTurn>,instruction:String=ChatPolicy.currentInstruction()):Answer=synchronized(operation){
         check(freeEnabled(c)){"Online gratis non autorizzato."}
-        query(c,secret(c)?:error("Riconfigura la chiave OpenRouter."),input,history,true,2048,freeRouter=true)
+        query(c,secret(c)?:error("Riconfigura la chiave OpenRouter."),input,history,true,2048,freeRouter=true,instruction=instruction)
     }
     fun generateResult(c:Context,prompt:String,freeRouter:Boolean=false,images:List<ByteArray> = emptyList()):Answer=synchronized(operation){
         check(enabled(c)){"OpenRouter non attivo."}

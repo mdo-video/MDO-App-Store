@@ -86,13 +86,13 @@ internal object CloudEngine {
         check(used<15){"Limite di 15 richieste cloud giornaliere raggiunto"}
         check(p.edit().putString("day",day).putInt("used",used+1).commit())
     }
-    private fun query(c:Context,prompt:String,limit:Int,googleToken:String?=null,history:List<ChatTurn> = emptyList(),chat:Boolean=false,images:List<ByteArray> = emptyList()):String {
+    private fun query(c:Context,prompt:String,limit:Int,googleToken:String?=null,history:List<ChatTurn> = emptyList(),chat:Boolean=false,images:List<ByteArray> = emptyList(),instruction:String=ChatPolicy.currentInstruction()):String {
         require(prompt.isNotBlank()&&prompt.length<=12000){"Richiesta non valida"}
         if(GeminiConfiguration.source(c)==GeminiConfiguration.Source.KEY){
             require(googleToken==null)
             val key=GeminiConfiguration.personalKey(c)?:error("Chiave personale non leggibile. Riconfigura Gemini.")
             reserve(c)
-            return PersonalGemini.generate(key,prompt,limit,history,if(chat)ChatPolicy.currentInstruction() else null,images)
+            return PersonalGemini.generate(key,prompt,limit,history,if(chat)instruction else null,images)
         }
         val instance=app(c)
         try{authenticate(instance,googleToken)}catch(e:Exception){throw IllegalStateException("Firebase: autenticazione o App Check non riusciti. Verifica la configurazione del progetto.",e)}
@@ -103,7 +103,7 @@ internal object CloudEngine {
                     val model=Firebase.ai(app=instance,backend=GenerativeBackend.googleAI()).generativeModel(
                         modelName=MODEL,
                         generationConfig=generationConfig {temperature=0.2f;maxOutputTokens=limit},
-                        systemInstruction=if(chat)content {text(ChatPolicy.currentInstruction())} else null
+                        systemInstruction=if(chat)content {text(instruction)} else null
                     )
                     val response=if(chat){
                         val turns=history.flatMap{turn->listOf(
@@ -120,9 +120,9 @@ internal object CloudEngine {
             }
         }
     }
-    fun generateChat(c:Context,input:String,history:List<ChatTurn>):String=synchronized(operation){
+    fun generateChat(c:Context,input:String,history:List<ChatTurn>,instruction:String=ChatPolicy.currentInstruction()):String=synchronized(operation){
         check(enabled(c)){"Gemini non attivo in MDO AI"}
-        query(c,input,1400,history=ChatPolicy.bounded(history,6,8000),chat=true)
+        query(c,input,1400,history=ChatPolicy.bounded(history,6,8000),chat=true,instruction=instruction)
     }
     fun generateVision(c:Context,prompt:String,images:List<ByteArray>):String=synchronized(operation){
         check(enabled(c)){"Gemini non attivo in MDO AI"}

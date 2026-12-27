@@ -51,6 +51,7 @@ class InferenceProvider:ContentProvider(){
             when(method){
                 "status"->{
                     putInt("protocol",3)
+                    putBoolean("structured_chat",true)
                     putBoolean("ready",LocalEngine.ready(c))
                     putBoolean("cloud_configured",CloudEngine.configured(c))
                     putBoolean("cloud_enabled",CloudEngine.enabled(c))
@@ -80,6 +81,21 @@ class InferenceProvider:ContentProvider(){
                         val answer=SharedInference.generate(c,prompt,if(online)SharedInference.AUTO else "local",online&&CloudEngine.allowed(c,caller),online&&RouterEngine.allowed(c,caller),online&&RouterEngine.freeAllowed(c,caller))
                         putString("text",answer.text);putString("engine",answer.engine)
                     }catch(e:Exception){putString("error",e.message?:"Analisi non riuscita")}
+                }
+                "generate_chat_v3"->{
+                    val input=extras?.getString("input").orEmpty().take(2000)
+                    val instruction=extras?.getString("instruction").orEmpty().take(8000).ifBlank{ChatPolicy.currentInstruction()}
+                    val localInstruction=extras?.getString("local_instruction").orEmpty().take(1400).ifBlank{instruction.take(1400)}
+                    val users=extras?.getStringArrayList("users").orEmpty()
+                    val replies=extras?.getStringArrayList("replies").orEmpty()
+                    val online=extras?.getBoolean("online",false)==true&&caller!="it.mdovideo.skip"
+                    try{
+                        require(input.isNotBlank()){"Messaggio mancante"}
+                        val history=ChatPolicy.linkedTurns(users,replies)
+                        val answer=SharedInference.generateChat(c,input,history,if(online)SharedInference.AUTO else "local",
+                            online&&CloudEngine.allowed(c,caller),online&&RouterEngine.allowed(c,caller),online&&RouterEngine.freeAllowed(c,caller),instruction,localInstruction)
+                        putString("text",answer.text);putString("engine",answer.engine)
+                    }catch(e:Exception){putString("error",e.message?:"Chat MDO AI non riuscita")}
                 }
                 "generate_vision_v3"->{
                     if(extras?.getBoolean("online",false)!=true||caller=="it.mdovideo.skip"||!Clients.visionAllowed(c,caller))throw SecurityException("Foto online non autorizzate per questa app")

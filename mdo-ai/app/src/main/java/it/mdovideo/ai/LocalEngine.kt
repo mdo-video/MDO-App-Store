@@ -124,20 +124,21 @@ internal object LocalEngine {
     }
     fun delete(c:Context)=lock.withLock{staged(c).delete();File(c.filesDir,"gemma-download.part").delete();model(c).delete()}
     /** Chat-specific tuning; linked applications keep their original one-shot interface. */
-    fun generateChat(c:Context,input:String,history:List<ChatTurn>):String{
+    fun generateChat(c:Context,input:String,history:List<ChatTurn>,instruction:String=ChatPolicy.currentInstruction()):String{
         require(input.isNotBlank()&&input.length<=2000){"Messaggio non valido"}
         check(lock.tryLock()){"MDO AI è occupata: riprova"}
         try{
             check(ready(c)){"Importa prima il modello Gemma"}
-            val recent=ChatPolicy.bounded(history,3,(2800-input.length).coerceAtLeast(0))
+            val intro=instruction.take(1400)
+            val recent=ChatPolicy.bounded(history,4,(3000-input.length-intro.length).coerceAtLeast(0))
             // Gemma 3 expects alternating user/model turns, not a standalone system role.
             val initial=recent.flatMapIndexed{index,turn->
                 listOf(
-                    Message.user(if(index==0)ChatPolicy.currentInstruction()+"\n\n"+turn.user else turn.user),
+                    Message.user(if(index==0)intro+"\n\n"+turn.user else turn.user),
                     Message.model(turn.assistant)
                 )
             }
-            val question=if(initial.isEmpty())ChatPolicy.currentInstruction()+"\n\n"+input else input
+            val question=if(initial.isEmpty())intro+"\n\n"+input else input
             val config=ConversationConfig(
                 initialMessages=initial,
                 samplerConfig=SamplerConfig(topK=20,topP=0.9,temperature=0.15),

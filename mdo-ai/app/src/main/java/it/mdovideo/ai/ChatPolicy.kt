@@ -8,7 +8,7 @@ internal data class ChatTurn(val user:String,val assistant:String)
 
 /** Keep real alternating turns; never feed the speaker labels back as prompt text. */
 internal object ChatPolicy {
-    const val instruction="Rispondi in italiano in modo chiaro e accurato. Rispondi alla domanda reale; spiega quando serve. Se non conosci un fatto, dillo senza inventare."
+    const val instruction="Sei MDO AI, un assistente digitale. Rispondi in italiano in modo chiaro e accurato. Rispondi alla domanda reale; spiega quando serve. Se non conosci un fatto, dillo senza inventare."
     fun currentInstruction(now:ZonedDateTime=ZonedDateTime.now()):String {
         val date=now.format(DateTimeFormatter.ofPattern("EEEE d MMMM uuuu, HH:mm",Locale.ITALIAN))
         return instruction+" Data e ora locali fornite dal dispositivo: "+date+" ("+now.zone.id+"). Usale per domande sulla data e l'ora."
@@ -39,6 +39,12 @@ internal object ChatPolicy {
             }
         }
         return turns
+    }
+    fun linkedTurns(users:List<String>,replies:List<String>):List<ChatTurn>{
+        require(users.size==replies.size&&users.size<=6){"Cronologia non valida"}
+        return users.zip(replies).mapNotNull{(user,reply)->
+            if(user.isBlank()||reply.isBlank())null else ChatTurn(user.take(1000),reply.take(1000))
+        }
     }
     fun bounded(turns:List<ChatTurn>,maxTurns:Int,maxChars:Int):List<ChatTurn>{
         val recent=mutableListOf<ChatTurn>()
