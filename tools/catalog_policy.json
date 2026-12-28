@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "apps": {
+    "TorchTest/TorchTest": {
+      "visible": false,
+      "mode": "free"
+    }
+  }
+}
