@@ -1,0 +1,132 @@
+name: MDO Store Manager
+on:
+  workflow_dispatch:
+    inputs:
+      app:
+        description: Applicazione (oppure consulta il catalogo completo)
+        type: choice
+        default: "Consulta tutte le app"
+        options:
+          - "Consulta tutte le app"
+          - "Acqua"
+          - "Booth Camera"
+          - "Booth Control"
+          - "Booth Dediche Android 8"
+          - "Booth Dediche TV"
+          - "Booth Tablet"
+          - "Dimmer"
+          - "Doppia"
+          - "DriveBridge"
+          - "InTempo"
+          - "KelvinMeter"
+          - "Magazzino Marco"
+          - "MDO AI"
+          - "MDO App Store"
+          - "MDO Skip"
+          - "MotionCues"
+          - "Prisma"
+          - "Rifornimento"
+          - "Share"
+          - "Silent"
+          - "TorchTest"
+          - "Torcia"
+          - "Trading"
+          - "Vicino"
+      altra_app:
+        description: Nome esatto di una nuova app non presente nella lista (facoltativo)
+        type: string
+        required: false
+      visibilita:
+        description: Visibilità nel catalogo
+        type: choice
+        default: Mantieni
+        options:
+          - Mantieni
+          - Mostra
+          - Nascondi
+      tipo:
+        description: Classificazione commerciale
+        type: choice
+        default: Mantieni
+        options:
+          - Mantieni
+          - Gratuita
+          - Freemium
+          - A pagamento
+          - Privata
+      prezzo:
+        description: Prezzo indicativo in euro (vuoto = mantieni, nessuno = rimuovi)
+        type: string
+        required: false
+      ripubblica:
+        description: Rigenera il catalogo pubblico anche senza modifiche
+        type: boolean
+        default: false
+      conferma:
+        description: Confermo le modifiche globali o la ripubblicazione
+        type: boolean
+        default: false
+permissions: {}
+concurrency:
+  group: mdo-store-admin
+  cancel-in-progress: false
+jobs:
+  authorize:
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Verifica proprietario, repository e branch
+        env:
+          ACTOR: ${{ github.actor }}
+          ACTOR_ID: ${{ github.actor_id }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          REPOSITORY: ${{ github.repository }}
+          REF: ${{ github.ref }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          test "$ACTOR" = mdo-video
+          test "$ACTOR_ID" = 193264109
+          test "$TRIGGERING_ACTOR" = mdo-video
+          test "$REPOSITORY" = mdo-video/MDO-App-Store
+          test "$REF" = refs/heads/main
+          test "$RUN_ATTEMPT" = 1
+          test "$EVENT" = workflow_dispatch
+  administer:
+    needs: authorize
+    # Redundant job guard: no privileged checkout or write for an unauthorised event.
+    if: github.actor_id == '193264109' && github.actor == 'mdo-video' && github.triggering_actor == 'mdo-video' && github.repository == 'mdo-video/MDO-App-Store' && github.ref == 'refs/heads/main' && github.run_attempt == '1' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Verifiche di catalogo e amministrazione
+        run: |
+          python3 tools/test_catalog_policy.py
+          python3 tools/test_catalog_admin.py
+      - name: Consulta o modifica catalogo
+        id: edit
+        run: python3 tools/catalog_admin.py
+      - name: Salva esclusivamente la policy
+        if: steps.edit.outputs.changed == 'true'
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- tools/catalog_policy.json
+          test "$(git diff --cached --name-only)" = tools/catalog_policy.json
+          git commit -m "Update catalog policy via MDO Store Manager"
+          git push origin HEAD:main
+      - name: Avvia pubblicazione del catalogo
+        if: steps.edit.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh workflow run catalog.yml --ref main
+          printf '\n**Pubblicazione richiesta.** Controlla [Aggiorna catalogo MDO](https://github.com/mdo-video/MDO-App-Store/actions/workflows/catalog.yml) prima di considerare aggiornato il catalogo pubblico.\n' >> "$GITHUB_STEP_SUMMARY"
