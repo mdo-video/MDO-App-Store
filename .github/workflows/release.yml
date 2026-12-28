@@ -98,6 +98,17 @@ jobs:
           fi
           gradle assembleRelease -Pvc="$GITHUB_RUN_NUMBER" --no-daemon
           cp app/build/outputs/apk/release/app-release.apk MDO-App-Store.apk
+          # Public APK must contain no catalog owner activity, API or token vault.
+          python3 - <<'PY'
+          import zipfile
+          forbidden = (b'CatalogAdminActivity', b'CatalogAdminApi', b'CatalogAdminVault', b'github_pat_')
+          with zipfile.ZipFile('MDO-App-Store.apk') as apk:
+              for entry in apk.namelist():
+                  if entry.endswith('.dex'):
+                      data = apk.read(entry)
+                      assert not any(word in data for word in forbidden), 'Catalog administration found in public APK'
+          print('Public APK: no catalog owner activity, API or token vault.')
+          PY
           python3 mdo-ai/tools/provision_firebase.py
           if [ ! -s mdo-ai/app/src/main/assets/firebase-cloud.json ]; then
             echo "::error::Configurazione Firebase MDO mancante. Impostare il secret MDO_AI_FIREBASE_CONFIG prima di pubblicare."
@@ -130,6 +141,6 @@ jobs:
             gh release create "$TAG" MDO-App-Store.apk MDO-AI.apk "$RUNNER_TEMP/recovery/signing-recovery.p12" "$RUNNER_TEMP/recovery/signing-password.enc" --draft --target "$GITHUB_SHA" --title "MDO App Store 1.0.$GITHUB_RUN_NUMBER" --notes "Prima release firmata. Catalogo MDO e aggiornamenti centralizzati. I due file recovery sono backup cifrati: non installarli."
             gh release edit "$TAG" --draft=false --latest
           else
-            gh release create "$TAG" MDO-App-Store.apk MDO-AI.apk --latest --target "$GITHUB_SHA" --title "MDO App Store 1.0.$GITHUB_RUN_NUMBER" --notes "MDO Store: tocca nome o icona per aprire la scheda app; pulsante Apri dedicato e cestino accanto per disinstallare con conferma Android. Anteprime ricaricate all'apertura. MDO AI resta incluso con configurazione Gemini condivisa."
+            gh release create "$TAG" MDO-App-Store.apk MDO-AI.apk --latest --target "$GITHUB_SHA" --title "MDO App Store 1.0.$GITHUB_RUN_NUMBER" --notes "MDO Store: amministrazione separata dal pubblico. Nessun pannello o API amministrativa nell'APK; gestione del catalogo via MDO Store Manager su GitHub Actions. Gli aggiornamenti e le installazioni esistenti restano invariati."
           fi
 
