@@ -202,12 +202,12 @@ internal object AppGuides {
             )
         ),
         "Conti" to AppGuide(
-            "Gestisci entrate, uscite e fatture dell’attività e della vita personale.",
-            "Gestisci più conti, calcola la quota del 30% sulle fatture incassate e consulta i riepiloghi. Importa movimenti da CSV e crea backup cifrati. Il collegamento bancario automatico non è ancora attivo.",
+            "Gestisci attività, vita personale e conti con sincronizzazione bancaria in sola lettura.",
+            "Collega buddybank tramite Synci/SimpleFIN per ricevere saldi e movimenti in automatico. Il servizio esterno richiede consenso bancario e può avere un costo. Conti separa attività e personale, riconcilia le voci compatibili e calcola il 30% delle fatture incassate. Dati cifrati sul dispositivo.",
             listOf(
-                GuideStep("Imposta i conti", "Aggiungi buddy o altri conti e registra il saldo iniziale precedente al primo movimento."),
-                GuideStep("Registra e classifica", "Aggiungi entrate, spese, fatture e trasferimenti oppure importa un CSV. Separa attività e personale."),
-                GuideStep("Rivedi il mese", "Controlla saldi registrati, fatture da incassare e quota del 30%; salva un backup cifrato.")
+                GuideStep("Collega buddybank", "In Synci autorizza il tuo conto e crea una destinazione SimpleFIN; incolla il codice una sola volta nella scheda Conti."),
+                GuideStep("Classifica i movimenti", "Conti riconosce le operazioni già importate e apprende le classificazioni coerenti. Conferma solo le voci ancora ambigue."),
+                GuideStep("Controlla il mese", "Consulta il saldo bancario ricevuto, entrate, uscite, fatture e quota del 30%; salva un backup cifrato.")
             )
         ),
         "Accantona" to AppGuide(

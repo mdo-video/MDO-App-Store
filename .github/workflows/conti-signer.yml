@@ -77,9 +77,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /tmp/conti-test
-          javac -d /tmp/conti-test app/src/main/java/it/mdovideo/conti/{Money,Ledger,BankCsv}.java tests/LedgerTest.java
+          javac -d /tmp/conti-test app/src/main/java/it/mdovideo/conti/{Money,Ledger,BankCsv,BankMerge}.java tests/LedgerTest.java tests/BankMergeTest.java
           java -cp /tmp/conti-test it.mdovideo.conti.LedgerTest
-          gradle assembleRelease --no-daemon
+          java -cp /tmp/conti-test it.mdovideo.conti.BankMergeTest
+          gradle testReleaseUnitTest assembleRelease --no-daemon
           test -f app/build/outputs/apk/release/app-release-unsigned.apk
       - uses: actions/upload-artifact@v4
         with:
