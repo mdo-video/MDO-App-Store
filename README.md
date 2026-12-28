@@ -15,6 +15,11 @@ Dopo aver autorizzato Shizuku, in Opzioni è disponibile la configurazione Xiaom
 
 Test fisico: Xiaomi/Redmi/POCO con Shizuku autorizzato e non autorizzato; menu disponibile e assente; navigazione, uscita e rientro durante la procedura; ripristino dell'ottimizzazione dopo annullamento; verifica di nuova installazione/aggiornamento; ripristino conferme; dispositivo non Xiaomi senza guida. Nessuna conferma di successo automatica basata sul solo avvio del menu.
 
+### Amministrazione del catalogo
+In Opzioni → Amministrazione Store → Gestisci catalogo, il proprietario può autenticarsi con impronta/PIN/password di blocco del dispositivo, quindi collegare un token GitHub **fine-grained** dell'account mdo-video limitato alla sola repository MDO-App-Store (Contents: Read and write). Impostare una scadenza e non condividere il token. Il salvataggio facoltativo sul telefono usa Android Keystore con autenticazione di sistema; nessuna credenziale è inclusa nell'APK. Scollega account rimuove il token locale; per revocarlo completamente usare GitHub.
+Il pannello mostra tutte le app gestibili, comprese quelle nascoste, e liste distinte per app a pagamento, nascoste/private e gratuite. Si possono modificare visibilità, classificazione e prezzo indicativo in euro; il salvataggio richiede una conferma e aggiorna solo tools/catalog_policy.json con controllo della revisione. Il workflow pubblica il catalogo globale in seguito. MDO App Store resta sempre gratuito e pubblico per garantire OTA. TorchTest rimane nascosto per impostazione iniziale; le tre app Booth sono gestibili singolarmente, senza modifica delle icone.
+Le app a pagamento e private non vengono inserite nel catalogo pubblico scaricabile finché non esiste un sistema di acquisti, licenze e distribuzione protetta. La classificazione non rende privati gli APK già pubblicati su GitHub e non attiva alcun pagamento; per rendere un'app davvero privata servirà una distribuzione con autorizzazione. Freemium mantiene il download gratuito; eventuale sblocco premium è ancora da implementare. Non vengono rimosse installazioni dal dispositivo.
+
 MDO AI Core condiviso, canale beta e PC/web non ancora implementati. OTA esistenti non modificati. Test fisico necessario.
 
 ## Interfaccia compatta
