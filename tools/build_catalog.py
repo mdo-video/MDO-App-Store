@@ -1,6 +1,7 @@
 """Build catalog from stable public GitHub releases with verified APK metadata."""
 import hashlib,json,os,re,subprocess,tempfile,pathlib,urllib.request,datetime,sys
 import base64,io,zipfile,struct,html
+from catalog_policy import load_policy, publishable, spec_labels
 from PIL import Image
 import cairosvg
 from importlib.machinery import SourceFileLoader
@@ -125,8 +126,9 @@ ROOT=pathlib.Path(__file__).resolve().parent
 OUT=pathlib.Path(sys.argv[1] if len(sys.argv)>1 else 'catalog.json')
 PREV=pathlib.Path(sys.argv[2]) if len(sys.argv)>2 else OUT
 specs=json.loads((ROOT/'apps.json').read_text())
+rules=load_policy(ROOT/'catalog_policy.json',specs)
 allowed_repos={spec['repo'] for spec in specs}
-old=[x for x in (json.loads(PREV.read_text()).get('apps',[]) if PREV.exists() else []) if x['repo'] in allowed_repos]
+old=[x for x in (json.loads(PREV.read_text()).get('apps',[]) if PREV.exists() else []) if x['repo'] in allowed_repos and publishable(rules,x['repo'],x['name'])]
 # Retain the verified legacy APK if a debug rebuild changed its signing key.
 # Only its display icon changes, sourced from TorchTest's declared asset.
 for entry in old:
@@ -137,6 +139,8 @@ apps=[]
 AAPT=os.environ['AAPT']; SIGN=os.environ['APKSIGNER']
 for spec in specs:
     repo=spec['repo']; fresh=[]
+    if not any(publishable(rules,repo,label) for label in spec_labels(spec)):
+        continue
     try:
         if spec.get('tagPrefix'):
             releases=json.loads(subprocess.check_output(['gh','api',f'repos/mdo-video/{repo}/releases?per_page=100'],text=True))
@@ -147,7 +151,7 @@ for spec in specs:
         for asset in release['assets']:
             name=asset['name']; label=spec.get('assets',{}).get(name)
             if not label and spec.get('pattern') and re.fullmatch(spec['pattern'],name):label=spec['name']
-            if not label:continue
+            if not label or not publishable(rules,repo,label):continue
             digest=asset.get('digest') or ''; sha=digest.removeprefix('sha256:'); url=asset['browser_download_url']; size=asset['size']
             assert re.fullmatch('[a-f0-9]{64}',sha) and 0<size<=500_000_000 and url.startswith(f'https://github.com/mdo-video/{repo}/releases/download/') and url.endswith('.apk')
             if (repo,url,sha) in cache and valid_icon(cache[(repo,url,sha)].get('icon','')):
@@ -208,6 +212,7 @@ for a in apps:
         print('::warning::package duplicato, variante esclusa: '+a['package']);continue
     unique[a['package']]=a
 assert unique, 'Catalogo vuoto: non pubblicare'
+assert all(publishable(rules,a['repo'],a['name']) for a in unique.values()), 'App non pubblicabile nel catalogo'
 missing=[a['name'] for a in unique.values() if not valid_icon(a.get('icon',''))]
 assert not missing, 'Icone originali mancanti: '+', '.join(missing)
 assert {x['package'] for x in old}.issubset(unique), 'Applicazioni precedenti mancanti: non pubblicare'
