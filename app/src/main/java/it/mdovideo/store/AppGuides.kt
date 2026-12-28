@@ -201,6 +201,15 @@ internal object AppGuides {
                 GuideStep("Prova la postazione", "Registra un breve video, rivedilo e scegli se rifarlo o salvarlo.")
             )
         ),
+        "Accantona" to AppGuide(
+            "Calcola il 30% da accantonare per ogni incasso e quanto rimane disponibile.",
+            "Lo storico conserva sul dispositivo gli incassi, le quote e lo stato dell’accantonamento. Il riepilogo annuale distingue importi previsti, accantonati e ancora da accantonare. La quota è una regola personale: i trasferimenti restano manuali.",
+            listOf(
+                GuideStep("Calcola il 30%", "Inserisci l’importo incassato e copia la quota da accantonare."),
+                GuideStep("Registra l’incasso", "Aggiungi data e, se vuoi, riferimento della fattura o cliente."),
+                GuideStep("Controlla lo storico", "Segna come accantonato quando hai effettuato il trasferimento e consulta il riepilogo annuale.")
+            )
+        ),
         "Trading" to AppGuide(
             "Segui gli investimenti e confronta il capitale versato con il valore attuale.",
             "Consulta posizioni e grafici e simula il netto di una vendita con commissioni e imposta stimata. Puoi importare le posizioni da un backup di Prisma.",

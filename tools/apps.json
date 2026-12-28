@@ -147,5 +147,14 @@
     },
     "package": "it.inventario.magazzino_marco",
     "signer": "5fd5c16367af2c2b3ddb91abbf7b01272bc8c4dd157e54a7790ce7951d4a2808"
+  },
+  {
+    "repo": "Accantona",
+    "name": "Accantona",
+    "assets": {
+      "Accantona.apk": "Accantona"
+    },
+    "package": "it.mdovideo.accantona",
+    "signer": "1821de18dc2e54d53d62eb5516a6a3dfa3cee757f44dc6380fd443c25963aadc"
   }
 ]
