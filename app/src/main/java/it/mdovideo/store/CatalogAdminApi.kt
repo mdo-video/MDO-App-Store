@@ -29,7 +29,7 @@ internal data class AdminCatalogApp(
     val visible: Boolean = true, val mode: CatalogMode = CatalogMode.FREE,
     val price: String = ""
 ) {
-    val protected: Boolean get() = key == "MDO-App-Store/MDO App Store"
+    val protectedEntry: Boolean get() = key == "MDO-App-Store/MDO App Store"
     val publicDownload: Boolean get() = visible && mode in listOf(CatalogMode.FREE, CatalogMode.FREEMIUM)
 }
 
@@ -41,8 +41,6 @@ internal object CatalogAdminApi {
     private const val BASE = "https://api.github.com"
     private const val REPO = "/repos/mdo-video/MDO-App-Store/contents/tools/"
     private const val OWNER = "mdo-video"
-
-    private data class RemoteFile(val json: JSONObject, val sha: String)
 
     private fun request(token: String, path: String, method: String = "GET", body: JSONObject? = null): JSONObject {
         require(token.startsWith("github_pat_") && token.length in 20..512) {
@@ -95,7 +93,7 @@ internal object CatalogAdminApi {
     }
 
     private fun key(repo: String, label: String) =
-        repo + "/" + if (repo == "MDO-Tools" && label == "Jarvis") "InTempo" else label
+        repo + "/" + (if (repo == "MDO-Tools" && label == "Jarvis") "InTempo" else label)
 
     fun load(token: String): AdminCatalogSnapshot {
         val user = request(token, "/user").getString("login")
@@ -121,7 +119,7 @@ internal object CatalogAdminApi {
                 val price = if (rule != null && !rule.isNull("priceCents"))
                     BigDecimal.valueOf(rule.getLong("priceCents"), 2).toPlainString().replace('.', ',') else ""
                 val row = AdminCatalogApp(k, k.substringAfter('/'), repo, visible, mode, price)
-                require(!row.protected || row.publicDownload && row.mode == CatalogMode.FREE) {
+                require(!row.protectedEntry || row.publicDownload && row.mode == CatalogMode.FREE) {
                     "Configurazione OTA non valida"
                 }
                 rows[k] = row
@@ -145,7 +143,7 @@ internal object CatalogAdminApi {
         require(file(token, "apps.json").second == snapshot.masterSha) { "Elenco app cambiato. Ricarica il catalogo." }
         val rules = JSONObject()
         for (app in draft) {
-            require(!app.protected || app.visible && app.mode == CatalogMode.FREE) { "Lo Store deve restare pubblico e gratuito." }
+            require(!app.protectedEntry || app.visible && app.mode == CatalogMode.FREE) { "Lo Store deve restare pubblico e gratuito." }
             val price = if (app.mode == CatalogMode.PAID || app.mode == CatalogMode.FREEMIUM) priceCents(app.price) else null
             if (app.visible && app.mode == CatalogMode.FREE && price == null) continue
             val item = JSONObject().put("visible", app.visible).put("mode", app.mode.wire)
@@ -177,7 +175,10 @@ internal object CatalogAdminVault {
             .setUserAuthenticationRequired(true)
         if (Build.VERSION.SDK_INT >= 30) builder.setUserAuthenticationParameters(
             300, KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL
-        ) else @Suppress("DEPRECATION") builder.setUserAuthenticationValidityDurationSeconds(300)
+        ) else {
+            @Suppress("DEPRECATION")
+            builder.setUserAuthenticationValidityDurationSeconds(300)
+        }
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
             init(builder.build()); generateKey()
         }
