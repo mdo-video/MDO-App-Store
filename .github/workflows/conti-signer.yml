@@ -1,4 +1,4 @@
-# Conti updates use the original certificate and isolated signing.
+# Conti updates use the original certificate and isolated signing. Triggered for pending Conti release.
 name: Conti central signing
 on:
   push:
