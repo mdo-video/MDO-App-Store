@@ -140,7 +140,7 @@ class CatalogAdminActivity : ComponentActivity() {
         var error by remember { mutableStateOf("") }
         var confirm by remember { mutableStateOf(false) }
 
-        fun load(value: String, persist: Boolean = false) {
+        fun load(value: String, persist: Boolean? = null) {
             if (busy) return
             val clean = value.trim()
             busy = true; error = ""; message = ""
@@ -148,9 +148,11 @@ class CatalogAdminActivity : ComponentActivity() {
                 val result = withContext(Dispatchers.IO) { runCatching { CatalogAdminApi.load(clean) } }
                 result.onSuccess { loaded ->
                     token = clean; snapshot = loaded; draft = loaded.apps
-                    if (persist) {
+                    if (persist == true) {
                         val stored = withContext(Dispatchers.IO) { runCatching { CatalogAdminVault.write(this@CatalogAdminActivity, clean) } }
                         if (stored.isFailure) message = "Accesso riuscito. Il token non è stato conservato: potrai reinserirlo alla prossima sessione."
+                    } else if (persist == false) {
+                        withContext(Dispatchers.IO) { CatalogAdminVault.clear(this@CatalogAdminActivity) }
                     }
                 }.onFailure { error = it.message ?: "Accesso non riuscito" }
                 busy = false
