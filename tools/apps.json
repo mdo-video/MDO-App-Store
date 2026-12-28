@@ -86,13 +86,6 @@
     }
   },
   {
-    "repo": "TorchTest",
-    "name": "TorchTest",
-    "assets": {
-      "TorchTest.apk": "TorchTest"
-    }
-  },
-  {
     "repo": "Booth",
     "name": "Booth",
     "assets": {
