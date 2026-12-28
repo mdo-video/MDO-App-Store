@@ -3,7 +3,7 @@ import pathlib
 import tempfile
 import unittest
 from catalog_policy import load_policy, PROTECTED
-from catalog_admin import edit, report, NONE, inventory
+from catalog_admin import edit, edit_batch, report, NONE, inventory
 
 ROOT = pathlib.Path(__file__).parent
 SPECS = json.loads((ROOT / "apps.json").read_text())
@@ -53,6 +53,26 @@ class AdminTests(unittest.TestCase):
     def test_new_app_fallback(self):
         r = self.edit({"app": NONE, "altra_app": "TorchTest/TorchTest", "visibilita": "Mostra", "conferma": True})
         self.assertEqual(r, {})
+
+    def test_batch_and_stale_state(self):
+        def batch(changes, master="m", policy="p"):
+            return {"conferma": True, "request_id": "3e5b4b01-55ac-43a8-919e-81cc92bb2312",
+                    "batch": json.dumps({"masterSha": master, "policySha": policy, "changes": changes})}
+        changes = [{"key": CAMERA, "visible": True, "mode": "paid", "price": "12,99"},
+                   {"key": CONTROL, "visible": False, "mode": "free", "price": ""}]
+        result = edit_batch(SPECS, BASE, batch(changes), "m", "p")
+        self.assertEqual(result[CAMERA]["priceCents"], 1299)
+        self.assertFalse(result[CONTROL]["visible"])
+        self.assertFalse(result[TORCH]["visible"])
+        with self.assertRaises(ValueError):
+            edit_batch(SPECS, BASE, batch(changes, policy="stale"), "m", "p")
+        with self.assertRaises(ValueError):
+            edit_batch(SPECS, BASE, batch(changes + [changes[0]]), "m", "p")
+        with self.assertRaises(ValueError):
+            edit_batch(SPECS, BASE, batch([{"key": PROTECTED, "visible": False, "mode": "free", "price": ""}]), "m", "p")
+    def test_batch_web_fields_must_not_mix(self):
+        with self.assertRaises(ValueError):
+            edit_batch(SPECS, BASE, {"batch": "{}", "request_id": "3e5b4b01-55ac-43a8-919e-81cc92bb2312", "conferma": True, "app": "TorchTest"}, "m", "p")
 
 if __name__ == "__main__":
     unittest.main()
