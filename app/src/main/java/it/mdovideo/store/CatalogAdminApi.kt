@@ -37,6 +37,8 @@ internal data class AdminCatalogSnapshot(
     val apps: List<AdminCatalogApp>, val policySha: String, val masterSha: String
 )
 
+internal data class AdminCatalogSave(val commit: String, val policySha: String)
+
 internal object CatalogAdminApi {
     private const val BASE = "https://api.github.com"
     private const val REPO = "/repos/mdo-video/MDO-App-Store/contents/tools/"
@@ -138,7 +140,7 @@ internal object CatalogAdminApi {
         }
     }
 
-    fun save(token: String, snapshot: AdminCatalogSnapshot, draft: List<AdminCatalogApp>): String {
+    fun save(token: String, snapshot: AdminCatalogSnapshot, draft: List<AdminCatalogApp>): AdminCatalogSave {
         require(draft.map { it.key }.toSet() == snapshot.apps.map { it.key }.toSet()) { "Catalogo non valido" }
         require(file(token, "apps.json").second == snapshot.masterSha) { "Elenco app cambiato. Ricarica il catalogo." }
         val rules = JSONObject()
@@ -155,7 +157,7 @@ internal object CatalogAdminApi {
             .put("content", Base64.encodeToString(json.toByteArray(Charsets.UTF_8), Base64.NO_WRAP))
             .put("branch", "main").put("sha", snapshot.policySha)
         val response = request(token, REPO + "catalog_policy.json", "PUT", body)
-        return response.getJSONObject("commit").getString("sha")
+        return AdminCatalogSave(response.getJSONObject("commit").getString("sha"), response.getJSONObject("content").getString("sha"))
     }
 }
 
