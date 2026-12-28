@@ -201,6 +201,15 @@ internal object AppGuides {
                 GuideStep("Prova la postazione", "Registra un breve video, rivedilo e scegli se rifarlo o salvarlo.")
             )
         ),
+        "Conti" to AppGuide(
+            "Gestisci entrate, uscite e fatture dell’attività e della vita personale.",
+            "Gestisci più conti, calcola la quota del 30% sulle fatture incassate e consulta i riepiloghi. Importa movimenti da CSV e crea backup cifrati. Il collegamento bancario automatico non è ancora attivo.",
+            listOf(
+                GuideStep("Imposta i conti", "Aggiungi buddy o altri conti e registra il saldo iniziale precedente al primo movimento."),
+                GuideStep("Registra e classifica", "Aggiungi entrate, spese, fatture e trasferimenti oppure importa un CSV. Separa attività e personale."),
+                GuideStep("Rivedi il mese", "Controlla saldi registrati, fatture da incassare e quota del 30%; salva un backup cifrato.")
+            )
+        ),
         "Accantona" to AppGuide(
             "Calcola il 30% da accantonare per ogni incasso e quanto rimane disponibile.",
             "Lo storico conserva sul dispositivo gli incassi, le quote e lo stato dell’accantonamento. Il riepilogo annuale distingue importi previsti, accantonati e ancora da accantonare. La quota è una regola personale: i trasferimenti restano manuali.",
