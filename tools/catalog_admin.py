@@ -3,6 +3,7 @@ import json
 import os
 import pathlib
 import re
+import subprocess
 from decimal import Decimal
 from catalog_policy import key, spec_labels, load_policy, publishable, PROTECTED
 
@@ -72,6 +73,50 @@ def edit(specs, rules, inputs):
         return result
     return dict(rules, **{target: row})
 
+
+def edit_batch(specs, rules, inputs, master_sha, policy_sha):
+    """Atomically validate a manager draft and reject stale/invalid revisions."""
+    raw = inputs.get("batch", "").strip()
+    if not raw:
+        return edit(specs, rules, inputs)
+    if len(raw) > 40000 or not boolean(inputs.get("conferma", False)):
+        raise ValueError("Richiesta amministrativa non confermata o troppo grande.")
+    if not re.fullmatch(r"[a-f0-9-]{36}", inputs.get("request_id", "")):
+        raise ValueError("Identificativo della richiesta non valido.")
+    if (inputs.get("visibilita", "Mantieni") != "Mantieni" or
+        inputs.get("tipo", "Mantieni") != "Mantieni" or inputs.get("prezzo", "").strip() or
+        inputs.get("altra_app", "").strip() or inputs.get("app", NONE) != NONE):
+        raise ValueError("Non combinare i campi web con una richiesta dal Manager.")
+    data = json.loads(raw)
+    if not isinstance(data, dict) or set(data) != {"masterSha", "policySha", "changes"}:
+        raise ValueError("Formato della richiesta non valido.")
+    if data["masterSha"] != master_sha or data["policySha"] != policy_sha:
+        raise ValueError("Il catalogo è cambiato: ricaricalo prima di pubblicare.")
+    changes = data["changes"]
+    if not isinstance(changes, list) or not 1 <= len(changes) <= 60:
+        raise ValueError("Numero di modifiche non valido.")
+    modes = {"free": "Gratuita", "freemium": "Freemium", "paid": "A pagamento", "private": "Privata"}
+    current = dict(rules)
+    seen = set()
+    for change in changes:
+        if not isinstance(change, dict) or set(change) != {"key", "visible", "mode", "price"}:
+            raise ValueError("Formato della modifica non valido.")
+        app = change["key"]
+        if not isinstance(app, str) or app in seen or app not in inventory(specs):
+            raise ValueError("Applicazione sconosciuta o duplicata.")
+        if type(change["visible"]) is not bool or not isinstance(change["mode"], str) or change["mode"] not in modes or not isinstance(change["price"], str):
+            raise ValueError("Valori della modifica non validi.")
+        seen.add(app)
+        current = edit(specs, current, {
+            "app": app, "visibilita": "Mostra" if change["visible"] else "Nascondi",
+            "tipo": modes[change["mode"]], "prezzo": change["price"].strip() or "nessuno",
+            "conferma": True
+        })
+    return current
+
+def git_blob(path):
+    return subprocess.check_output(["git", "hash-object", str(path)], text=True).strip()
+
 def report(specs, rules):
     groups = {"Gratuite e freemium": [], "A pagamento": [], "Nascoste": [], "Private": []}
     for app_key, name in sorted(inventory(specs).items(), key=lambda item: item[1].casefold()):
@@ -111,7 +156,7 @@ def main():
     rules = load_policy(p, specs)
     payload = json.loads(pathlib.Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
     inputs = payload.get("inputs") or {}
-    updated = edit(specs, rules, inputs)
+    updated = edit_batch(specs, rules, inputs, git_blob(ROOT / "apps.json"), git_blob(p))
     changed = updated != rules
     if changed:
         candidate = p.with_suffix(".tmp")
