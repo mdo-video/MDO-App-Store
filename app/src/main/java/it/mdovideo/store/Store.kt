@@ -21,9 +21,9 @@ import java.net.URL
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
-internal data class Entry(val name:String,val repo:String,val pkg:String,val version:String,val code:Long,val target:Int,val min:Int,val bytes:Long,val sha:String,val signer:String,val url:String,val notes:String,val icon:String) {
+internal data class Entry(val name:String,val repo:String,val pkg:String,val version:String,val code:Long,val target:Int,val min:Int,val bytes:Long,val sha:String,val signer:String,val url:String,val notes:String,val icon:String,val commercialMode:String="free",val priceCents:Int?=null) {
     companion object {
-        fun read(o:JSONObject)=Entry(o.getString("name"),o.getString("repo"),o.getString("package"),o.getString("version"),o.getLong("code"),o.getInt("target"),o.getInt("min"),o.getLong("bytes"),o.getString("sha256"),o.getString("signer"),o.getString("url"),o.optString("notes"),o.optString("icon").takeIf{it.length<=54000}.orEmpty())
+        fun read(o:JSONObject)=Entry(o.getString("name"),o.getString("repo"),o.getString("package"),o.getString("version"),o.getLong("code"),o.getInt("target"),o.getInt("min"),o.getLong("bytes"),o.getString("sha256"),o.getString("signer"),o.getString("url"),o.optString("notes"),o.optString("icon").takeIf{it.length<=54000}.orEmpty(),o.optString("commercialMode","free").takeIf{it in setOf("free","freemium","paid")}?:"free",o.optInt("priceCents",-1).takeIf{it in 1..1_000_000})
     }
 }
 internal object Store {
