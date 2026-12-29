@@ -5,6 +5,11 @@
       "priceCents": 1500,
       "visible": true
     },
+    "Booth/Booth Control": {
+      "mode": "paid",
+      "priceCents": 1500,
+      "visible": true
+    },
     "TorchTest/TorchTest": {
       "mode": "free",
       "visible": false
