@@ -175,7 +175,7 @@ for spec in specs:
                     assert pkg==spec['package'] and signers[0].lower()==spec['signer']
                 prior=next((x for x in old if x['repo']==repo and x['package']==pkg),None)
                 if prior and (code<prior['code'] or signers[0].lower()!=prior['signer'] or (code==prior['code'] and sha!=prior['sha256'])):
-                    print(f'::warning::{repo}: downgrade, firma modificata o build diversa con stesso versionCode; conservato catalogo precedente');fresh.append(prior);continue
+                    print(f'::warning::{repo}: downgrade, firma modificata o build diversa con stesso versionCode; conservato catalogo precedente');fresh.append(dict(prior,**commercial_fields(repo,label)));continue
                 icon=''
                 method='android-v1'
                 # First extract the current APK icon without starting any app.
@@ -208,7 +208,7 @@ for spec in specs:
             raise RuntimeError(f'{repo}: impossibile recuperare tutte le icone originali; pubblicazione bloccata') from e
         if not previous and fresh:
             raise RuntimeError(f'{repo}: estrazione incompleta; pubblicazione bloccata') from e
-        apps.extend(previous)
+        apps.extend(dict(entry,**commercial_fields(repo,entry['name'])) for entry in previous)
 unique={}
 for a in apps:
     if a['package'] in unique and a!=unique[a['package']]:
