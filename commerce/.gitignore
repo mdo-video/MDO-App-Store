@@ -1,0 +1,6 @@
+wrangler.toml
+wrangler.jsonc
+.dev.vars
+.wrangler/
+node_modules/
+*.apk

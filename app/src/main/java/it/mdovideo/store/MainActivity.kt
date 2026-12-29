@@ -297,7 +297,8 @@ class MainActivity:ComponentActivity(){
                                     val state=states[e]?:Store.UiState(Store.Phase.AVAILABLE)
                                     val canRemove=e.pkg!=packageName
                                     val perform:()->Unit={
-                                        if(state.phase==Store.Phase.CONFIRM||state.phase==Store.Phase.RESUME){
+                                        if(e.commercialMode=="paid"&&state.phase!=Store.Phase.READY){selected=e}
+                                        else if(state.phase==Store.Phase.CONFIRM||state.phase==Store.Phase.RESUME){
                                             if(!packageManager.canRequestPackageInstalls())authorize(listOf(e))
                                             else{Store.recoverSession(this@MainActivity,e);tick++}
                                         }else if(state.phase==Store.Phase.READY){openApp(e)}
@@ -416,7 +417,8 @@ class MainActivity:ComponentActivity(){
                                                     else if(!packageManager.canRequestPackageInstalls())authorize(listOf(e))
                                                     else{Store.request(this@MainActivity,e);tick++}
                                                 }
-                                                if(action=="Aggiorna"||action=="Installa"||action=="Conferma"||action=="Continua")Button(onClick=perform,enabled=Store.compatible(e)&&e.commercialMode!="paid",contentPadding=PaddingValues(horizontal=12.dp,vertical=8.dp)){Text(if(e.commercialMode=="paid")"A pagamento" else action,style=MaterialTheme.typography.labelMedium)}
+                                                if(e.commercialMode=="paid"&&action!="Apri")Button(onClick={selected=e},enabled=Store.compatible(e),contentPadding=PaddingValues(horizontal=12.dp,vertical=8.dp)){Text("A pagamento",style=MaterialTheme.typography.labelMedium)}
+                                                else if(action=="Aggiorna"||action=="Installa"||action=="Conferma"||action=="Continua")Button(onClick=perform,enabled=Store.compatible(e),contentPadding=PaddingValues(horizontal=12.dp,vertical=8.dp)){Text(action,style=MaterialTheme.typography.labelMedium)}
                                                 else FilledTonalButton(onClick=perform,enabled=state.phase!=Store.Phase.UNSUPPORTED&&!active,contentPadding=PaddingValues(horizontal=12.dp,vertical=8.dp)){Text(action,style=MaterialTheme.typography.labelMedium)}
                                             }
                                             HorizontalDivider(color=colors.outlineVariant.copy(alpha=.35f))
@@ -555,7 +557,15 @@ class MainActivity:ComponentActivity(){
                                             Text(when(state.phase){Store.Phase.UPDATE->"Aggiorna";Store.Phase.AVAILABLE->"Installa";else->"Continua installazione"})
                                         }
                                     }
-                                    if(e.commercialMode=="paid")Text("Questa app è visibile nel catalogo ma acquisto e verifica della licenza non sono ancora attivi. L’installazione resta bloccata finché non sarà disponibile il sistema di licenze.",style=MaterialTheme.typography.bodySmall,color=colors.tertiary)
+                                    if(e.commercialMode=="paid"){
+                                        val price=e.priceCents?.let{"%.2f €".format(java.util.Locale.ITALY,it/100.0)}?:"Prezzo da definire"
+                                        Text("A pagamento · "+price,style=MaterialTheme.typography.titleMedium,color=colors.tertiary)
+                                        Button(onClick={
+                                            val slug=Uri.encode(e.name.replace(' ','-'))
+                                            startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://mdo-video.github.io/MDO-App-Store/"+slug+"/")))
+                                        },modifier=Modifier.fillMaxWidth()){Text("Acquisto e ripristino licenza")}
+                                        Text("Verifica la disponibilità e recupera gli acquisti dalla pagina ufficiale.",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                                    }
                                     if(e.commercialMode=="freemium")Text("Versione base gratuita · le funzioni premium saranno disponibili con licenza.",style=MaterialTheme.typography.bodySmall,color=colors.primary)
                                     if(state.detail.isNotBlank())Text(state.detail,style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
                                     if(state.phase in setOf(Store.Phase.DOWNLOADING,Store.Phase.INSTALLING,Store.Phase.QUEUED))LinearProgressIndicator(Modifier.fillMaxWidth())

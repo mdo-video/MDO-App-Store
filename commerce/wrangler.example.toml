@@ -1,0 +1,19 @@
+name = "mdo-commerce"
+main = "src/worker.mjs"
+compatibility_date = "2026-01-01"
+workers_dev = true
+
+[vars]
+PAYPAL_ENV = "sandbox"
+PUBLIC_ORIGIN = "https://REPLACE_WITH_WORKER_HOST"
+PAYPAL_MERCHANT_ID = "REPLACE_WITH_SANDBOX_MERCHANT_ID"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "mdo-commerce-sandbox"
+database_id = "REPLACE_WITH_D1_ID"
+
+# Use a dedicated test bucket for sandbox. Never give it production APKs.
+[[r2_buckets]]
+binding = "APKS"
+bucket_name = "mdo-paid-apks-sandbox"

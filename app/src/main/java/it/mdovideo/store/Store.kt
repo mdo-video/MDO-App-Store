@@ -139,7 +139,7 @@ internal object Store {
         for(old in previous)if(old.pkg !in availablePackages)nm.cancel("available:"+old.pkg,1)
         for(e in entries){
             val installed=info(c,e.pkg)
-            val canUpdate=installed!=null && code(installed)<e.code && compatible(e) && e.signer in signers(installed)
+            val canUpdate=e.commercialMode!="paid" && installed!=null && code(installed)<e.code && compatible(e) && e.signer in signers(installed)
             if(!canUpdate){nm.cancel("available:"+e.pkg,1);if(installed!=null&&code(installed)>=e.code)clearDownloads(c,e.pkg,e.code);continue}
             if(readyNotified(c,e))continue
             if(auto(c)&&enabled(c,e)){nm.cancel("available:"+e.pkg,1);continue}
@@ -356,6 +356,7 @@ internal object Store {
     }
     fun foregroundConfirmation(c:Context,entries:List<Entry>){
         for(e in entries){
+            if(e.commercialMode=="paid")continue
             if(!prefs(c).getBoolean("show:"+e.pkg,false)||!msg(c,e.pkg).startsWith("Conferma Android")||!sessionPending(c,e.pkg))continue
             val action=confirmation(c,e.pkg)?:continue
             if(claimPresentation(c,e.pkg)){

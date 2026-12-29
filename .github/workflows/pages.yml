@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['screenshots/**', '**/AppGuides.kt', '.github/workflows/pages.yml', 'tools/catalog_policy.json']
+    paths: ['screenshots/**', '**/AppGuides.kt', '.github/workflows/pages.yml', 'tools/catalog_policy.json', 'tools/commerce-config.json']
   schedule:
     - cron: '17 * * * *'
 permissions:
@@ -30,6 +30,10 @@ jobs:
           BASE='https://mdo-video.github.io/MDO-App-Store/'
           apps=json.load(urllib.request.urlopen(CAT))['apps']
           policy=json.load(open('tools/catalog_policy.json'))['apps']
+          commerce=json.load(open('tools/commerce-config.json'))
+          payment_origin=commerce.get('origin') or ''
+          parsed=urllib.parse.urlsplit(payment_origin)
+          checkout_enabled=commerce.get('enabled') is True and parsed.scheme=='https' and parsed.hostname and not parsed.username and not parsed.password and not parsed.path and not parsed.query and not parsed.fragment
           def commercial(a):
               return policy.get(a['repo']+'/'+a['name'],{}).get('mode',a.get('commercialMode','free'))
           apps=[a for a in apps if policy.get(a['repo']+'/'+a['name'],{}).get('visible',True) and commercial(a)!='private']
@@ -65,7 +69,12 @@ jobs:
               if mode=='paid':
                   cents=policy.get(a['repo']+'/'+a['name'],{}).get('priceCents',a.get('priceCents'))
                   price=f'{cents/100:.2f} €'.replace('.',',') if isinstance(cents,int) and cents>0 else 'Prezzo da definire'
-                  body+=f'<p><strong>A pagamento · {e(price)}</strong></p><p>Acquisto e download protetto non ancora attivi.</p>'
+                  body+=f'<p><strong>A pagamento · {e(price)}</strong></p>'
+                  if checkout_enabled:
+                      checkout=payment_origin+'/?sku='+urllib.parse.quote(a['package'],safe='')
+                      body+=f'<a class="btn" href="{e(checkout)}">Acquista o ripristina con PayPal</a>'
+                  else:
+                      body+='<p>Acquisto e download protetto non ancora attivi.</p>'
               elif '/mdo-license-required/' not in a['url']:
                   body+=f'<a class="btn" href="{e(a["url"])}">Scarica APK</a>'
               else:
