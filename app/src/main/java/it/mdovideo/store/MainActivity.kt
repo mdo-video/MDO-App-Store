@@ -556,7 +556,8 @@ class MainActivity:ComponentActivity(){
                                         }
                                     }
                                     if(e.commercialMode=="paid")Text("Questa app è visibile nel catalogo ma acquisto e verifica della licenza non sono ancora attivi. L’installazione resta bloccata finché non sarà disponibile il sistema di licenze.",style=MaterialTheme.typography.bodySmall,color=colors.tertiary)
-                                    if(e.commercialMode=="freemium"Text("Versione base gratuita · le funzioni premium saranno disponibili con licenza.",style=MaterialTheme.typography.bodySmall,color=colors.primary)\n                                    if(state.detail.isNotBlank())Text(state.detail,style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                                    if(e.commercialMode=="freemium")Text("Versione base gratuita · le funzioni premium saranno disponibili con licenza.",style=MaterialTheme.typography.bodySmall,color=colors.primary)
+                                    if(state.detail.isNotBlank())Text(state.detail,style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
                                     if(state.phase in setOf(Store.Phase.DOWNLOADING,Store.Phase.INSTALLING,Store.Phase.QUEUED))LinearProgressIndicator(Modifier.fillMaxWidth())
                                     if(state.phase==Store.Phase.UNSUPPORTED)Text("Non compatibile con questo dispositivo",style=MaterialTheme.typography.bodyMedium,color=colors.error)
                                     Screenshots(e.name)
