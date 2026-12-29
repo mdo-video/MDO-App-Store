@@ -22,7 +22,7 @@ python3 - "$TMP/catalog-v2.json" "$TMP/catalog.json" <<'PY'
 import json,sys
 legacy={"Rifornimento","PromptBox","Acqua","MDO-Skip","Share","Silent","MotionCues","Vicino","Doppia","KelvinMeter","Dimmer","Booth","TorchTest","DriveBridge","Torcia","BoothDedicheTV","BoothDediche-Android-8","MDO-App-Store"}
 d=json.load(open(sys.argv[1]))
-d["apps"]=[x for x in d["apps"] if x["repo"] in legacy]
+d["apps"]=[x for x in d["apps"] if x["repo"] in legacy and x.get("commercialMode") != "paid"]
 assert d["apps"] and len(d["apps"])<=60
 with open(sys.argv[2],"w") as f: json.dump(d,f,ensure_ascii=False,indent=2)
 PY

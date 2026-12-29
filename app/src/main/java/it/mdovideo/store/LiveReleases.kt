@@ -51,12 +51,15 @@ internal object LiveReleases {
     fun merge(central:List<Entry>,previous:List<Entry>,force:Boolean=false):List<Entry>{
         // Do not reintroduce apps removed from the central catalog, or roll back a direct update.
         val known=previous.associateBy{it.pkg}
-        val base=central.map{e->known[e.pkg]?.takeIf{LiveReleasePolicy.accepts(e.repo,e.pkg,e.code,e.signer,it.repo,it.pkg,it.code,it.signer)} ?: e}
+        val base=central.map{e->
+            if(e.commercialMode=="paid")e else known[e.pkg]?.takeIf{it.commercialMode!="paid"&&LiveReleasePolicy.accepts(e.repo,e.pkg,e.code,e.signer,it.repo,it.pkg,it.code,it.signer)}
+                ?.copy(commercialMode=e.commercialMode,priceCents=e.priceCents) ?: e
+        }
         val now=SystemClock.elapsedRealtime()
         if(!force&&lastProbe?.let{now-it<INTERVAL_MS}==true)return base
         lastProbe=now
-        val futures=base.map{it.repo}.distinct().associateWith{repo->pool.submit<JSONObject?>{runCatching{manifest(repo)}.getOrNull()}}
+        val futures=base.filter{it.commercialMode!="paid"}.map{it.repo}.distinct().associateWith{repo->pool.submit<JSONObject?>{runCatching{manifest(repo)}.getOrNull()}}
         val manifests=futures.mapValues{(_,future)->runCatching{future.get(25,TimeUnit.SECONDS)}.getOrNull()}
-        return base.map{e->manifests[e.repo]?.let{runCatching{candidate(e,it)}.getOrNull()} ?: e}
+        return base.map{e->if(e.commercialMode=="paid")e else manifests[e.repo]?.let{runCatching{candidate(e,it)}.getOrNull()} ?: e}
     }
 }

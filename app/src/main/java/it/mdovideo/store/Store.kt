@@ -196,7 +196,13 @@ internal object Store {
             require(e.url.startsWith("https://github.com/mdo-video/"+e.repo+"/releases/download/")&&e.url.endsWith(".apk"))
         };return result.sortedWith(compareBy<Entry>{it.repo!="MDO-App-Store"}.thenBy{it.name.lowercase()})
     }
-    fun cached(c:Context)=runCatching{parse(catalogFile(c).readText())}.getOrDefault(emptyList())
+    fun cached(c:Context)=runCatching{
+        val raw=catalogFile(c).readText()
+        // Discard caches written by builds which lost the commercial policy.
+        val apps=JSONObject(raw).getJSONArray("apps")
+        require((0 until apps.length()).all{apps.getJSONObject(it).has("commercialMode")})
+        parse(raw)
+    }.getOrDefault(emptyList())
     fun manualEntry(c:Context,pkg:String):Entry? =
         if(pkg==ShizukuBootstrap.PKG)ShizukuBootstrap.entry(c) else cached(c).firstOrNull{it.pkg==pkg}
 
@@ -215,7 +221,8 @@ internal object Store {
         val array=JSONArray()
         entries.forEach{e->array.put(JSONObject().put("name",e.name).put("repo",e.repo).put("package",e.pkg).put("version",e.version)
             .put("code",e.code).put("target",e.target).put("min",e.min).put("bytes",e.bytes).put("sha256",e.sha)
-            .put("signer",e.signer).put("url",e.url).put("notes",e.notes).put("icon",e.icon))}
+            .put("signer",e.signer).put("url",e.url).put("notes",e.notes).put("icon",e.icon)
+            .put("commercialMode",e.commercialMode).put("priceCents",e.priceCents ?: JSONObject.NULL))}
         val raw=JSONObject().put("schema",1).put("apps",array).toString().toByteArray(Charsets.UTF_8)
         val af=android.util.AtomicFile(catalogFile(c));val stream=af.startWrite()
         try{stream.write(raw);af.finishWrite(stream)}catch(e:Exception){af.failWrite(stream);throw e}
@@ -227,14 +234,14 @@ internal object Store {
     fun code(p:PackageInfo)=if(Build.VERSION.SDK_INT>=28)p.longVersionCode else p.versionCode.toLong()
     private fun sha(bytes:ByteArray)=MessageDigest.getInstance("SHA-256").digest(bytes).joinToString(""){"%02x".format(it)}
     private fun signers(p:PackageInfo):Set<String>{val a=if(Build.VERSION.SDK_INT>=28)p.signingInfo?.apkContentsSigners else p.signatures;return a.orEmpty().map{sha(it.toByteArray())}.toSet()}
-    fun update(c:Context,e:Entry)=info(c,e.pkg)?.let{code(it)<e.code}==true
+    fun update(c:Context,e:Entry)=e.commercialMode!="paid" && info(c,e.pkg)?.let{code(it)<e.code}==true
     fun compatible(e:Entry)=Build.VERSION.SDK_INT>=e.min
 
     // A prepared notification grants consent only to its exact catalog version.
     fun readyNotificationEntry(c:Context,pkg:String,version:Long,sha:String):Entry?{
         val entry=cached(c).firstOrNull{it.pkg==pkg&&it.code==version&&it.sha==sha}?:return null
         val installed=info(c,pkg)?:return null
-        return entry.takeIf{compatible(it)&&code(installed)<it.code&&signers(installed)==setOf(it.signer)&&hasPreparedApk(c,it)}
+        return entry.takeIf{it.commercialMode!="paid"&&compatible(it)&&code(installed)<it.code&&signers(installed)==setOf(it.signer)&&hasPreparedApk(c,it)}
     }
     fun sessionPending(c:Context,pkg:String):Boolean{
         val pi=c.packageManager.packageInstaller
@@ -282,6 +289,7 @@ internal object Store {
     }
     fun notificationsAllowed(c:Context)=Build.VERSION.SDK_INT<33||c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED
     fun recoverSession(c:Context,e:Entry){
+        if(e.commercialMode=="paid"){status(c,e.pkg,"Licenza richiesta");return}
         // Explicit retry: if the confirmation vanished, recreate the session using the verified APK.
         confirmation(c,e.pkg)?.let{if(runCatching{it.send();true}.getOrDefault(false))return}
         if(working.contains(e.pkg))return
@@ -359,6 +367,7 @@ internal object Store {
         }
     }
     fun request(c:Context,e:Entry,preparedUpdateOnly:Boolean=false){
+        if(e.commercialMode=="paid"){status(c,e.pkg,"Licenza richiesta");return}
         if(resetting.get()||sessionPending(c,e.pkg)||working.contains(e.pkg))return
         if(recentQueue[e.pkg]?.let{android.os.SystemClock.elapsedRealtime()-it<3000}==true)return
         recentQueue[e.pkg]=android.os.SystemClock.elapsedRealtime()
@@ -520,6 +529,7 @@ internal object Store {
     }
     @Synchronized fun install(c:Context,e:Entry,automatic:Boolean,parent:Int=-1,prepareOnly:Boolean=false,preparedUpdateOnly:Boolean=false,stopped:()->Boolean){
         check(!resetting.get()&&!stopped()){"Aggiornamento annullato"}
+        require(e.commercialMode!="paid" && !e.url.contains("/mdo-license-required/")){"Licenza richiesta"}
         require(!automatic||prepareOnly){"Gli aggiornamenti automatici devono attendere la conferma dalla notifica"}
         require(compatible(e)){"Android non compatibile"}
         if(!prepareOnly)require(c.packageManager.canRequestPackageInstalls()){ "Abilita installazione app da questa fonte" }

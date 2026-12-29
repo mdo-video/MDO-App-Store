@@ -180,7 +180,7 @@ class MainActivity:ComponentActivity(){
             tick++
         }
         val installed=remember(tick,entries){entries.associateWith{Store.info(this,it.pkg)}}
-        val updates=entries.filter{e->installed[e]?.let{Store.code(it)<e.code}==true}
+        val updates=entries.filter{e->e.commercialMode!="paid"&&installed[e]?.let{Store.code(it)<e.code}==true}
         val states=remember(tick,entries,queued){entries.associateWith{Store.uiState(this@MainActivity,it,installed[it],queued)}}
         // Native Android confirmation prevents accidental removal; never interrupt an install.
         fun canUninstall(e:Entry,state:Store.UiState):Boolean =
@@ -219,7 +219,7 @@ class MainActivity:ComponentActivity(){
             val words=query.trim().split(' ').filter{it.isNotBlank()}
             entries.filter{entry->
                 val guide=AppGuides.find(entry.name)
-                (tab!=0 || category=="Tutte" || catalogCategory(entry.name)==category) && words.all{word->entry.name.contains(word,true)||entry.repo.contains(word,true)||catalogCategory(entry.name).contains(word,true)||guide?.matches(word)==true}
+                (tab!=0 || category=="Tutte" || category=="Gratuite"&&entry.commercialMode=="free" || category=="Freemium"&&entry.commercialMode=="freemium" || category=="A pagamento"&&entry.commercialMode=="paid" || catalogCategory(entry.name)==category) && words.all{word->entry.name.contains(word,true)||entry.repo.contains(word,true)||catalogCategory(entry.name).contains(word,true)||guide?.matches(word)==true}
             }
         }
         val managedApps=if(tab==3)filtered.filter{installed[it]!=null}.let{ apps ->
@@ -342,7 +342,7 @@ class MainActivity:ComponentActivity(){
                                 if(tab==0){
                                     item{
                                         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                                            (listOf("Tutte")+catalogCategories).forEach{label->
+                                            (listOf("Tutte","Gratuite","A pagamento","Freemium")+catalogCategories).forEach{label->
                                                 FilterChip(selected=category==label,onClick={category=label},label={Text(label)},shape=RoundedCornerShape(22.dp),
                                                     colors=FilterChipDefaults.filterChipColors(selectedContainerColor=colors.primaryContainer,selectedLabelColor=colors.onPrimaryContainer))
                                             }
@@ -383,7 +383,7 @@ class MainActivity:ComponentActivity(){
                             }
                             val sections=when(tab){
                                 1->listOf("Da aggiornare" to updates)
-                                else->listOf((if(category=="Tutte")"Tutte le app" else category) to filtered.sortedBy{it.name.lowercase()})
+                                else->if(category=="Tutte")listOf("Gratuite e freemium" to filtered.filter{it.commercialMode!="paid"}.sortedBy{it.name.lowercase()},"A pagamento" to filtered.filter{it.commercialMode=="paid"}.sortedBy{it.name.lowercase()}) else listOf(category to filtered.sortedBy{it.name.lowercase()})
                             }
                             sections.filter{it.second.isNotEmpty()}.forEach{(label,list)->
                                 item(key="section-"+label){Row(Modifier.fillMaxWidth().padding(top=6.dp,start=3.dp,end=3.dp),verticalAlignment=Alignment.CenterVertically){
@@ -545,7 +545,7 @@ class MainActivity:ComponentActivity(){
                                             }
                                         }
                                     }
-                                    if(state.phase in setOf(Store.Phase.UPDATE,Store.Phase.AVAILABLE,Store.Phase.CONFIRM,Store.Phase.RESUME)){
+                                    if(e.commercialMode!="paid"&&state.phase in setOf(Store.Phase.UPDATE,Store.Phase.AVAILABLE,Store.Phase.CONFIRM,Store.Phase.RESUME)){
                                         Button(onClick={
                                             if(!packageManager.canRequestPackageInstalls())authorize(listOf(e))
                                             else if(state.phase in setOf(Store.Phase.CONFIRM,Store.Phase.RESUME))Store.recoverSession(this@MainActivity,e)
@@ -582,7 +582,7 @@ class MainActivity:ComponentActivity(){
                                             }
                                             if(notesExpanded){
                                                 Text(e.notes.take(3000).ifBlank{"Nessuna nota di rilascio"},style=MaterialTheme.typography.bodySmall)
-                                                TextButton(onClick={startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/mdo-video/"+e.repo+"/releases")))}){Text("Vedi su GitHub")}
+                                                if(e.commercialMode!="paid")TextButton(onClick={startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/mdo-video/"+e.repo+"/releases")))}){Text("Vedi su GitHub")}
                                             }
                                         }
                                     }

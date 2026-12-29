@@ -1,7 +1,7 @@
 """Build catalog from stable public GitHub releases with verified APK metadata."""
 import hashlib,json,os,re,subprocess,tempfile,pathlib,urllib.request,datetime,sys
 import base64,io,zipfile,struct,html
-from catalog_policy import load_policy, publishable, spec_labels, key
+from catalog_policy import load_policy, publishable, spec_labels, key, public_entry
 from PIL import Image
 import cairosvg
 from importlib.machinery import SourceFileLoader
@@ -220,5 +220,5 @@ missing=[a['name'] for a in unique.values() if not valid_icon(a.get('icon',''))]
 assert not missing, 'Icone originali mancanti: '+', '.join(missing)
 assert {x['package'] for x in old}.issubset(unique), 'Applicazioni precedenti mancanti: non pubblicare'
 assert any(a['repo']=='MDO-App-Store' for a in unique.values()),'Store non presente: non pubblicare'
-OUT.write_text(json.dumps({'schema':1,'generated':datetime.datetime.now(datetime.timezone.utc).isoformat(),'apps':list(unique.values())},ensure_ascii=False,indent=2)+'\n')
+OUT.write_text(json.dumps({'schema':1,'generated':datetime.datetime.now(datetime.timezone.utc).isoformat(),'apps':[public_entry(a) for a in unique.values()]},ensure_ascii=False,indent=2)+'\n')
 print(f'Catalogo: {len(unique)} applicazioni verificate')

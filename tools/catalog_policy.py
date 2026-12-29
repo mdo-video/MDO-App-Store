@@ -33,3 +33,15 @@ def publishable(rules, repo, name):
     # Paid apps remain discoverable; the client gates installation on entitlement.
     # Private apps remain excluded entirely.
     return rule["visible"] and rule["mode"] != "private"
+
+# Preserve the legacy URL shape without publishing any genuine download link.
+# Old Android versions accept this path but no release is created at this tag.
+LOCKED_TAG = "mdo-license-required"
+
+def public_entry(entry):
+    row = dict(entry)
+    if row.get("commercialMode") == "paid":
+        row["url"] = f"https://github.com/mdo-video/{row['repo']}/releases/download/{LOCKED_TAG}/unavailable.apk"
+    elif f"/releases/download/{LOCKED_TAG}/" in row["url"]:
+        raise ValueError("Cannot publish a free app without a verified download")
+    return row

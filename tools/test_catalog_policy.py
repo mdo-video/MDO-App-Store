@@ -2,7 +2,7 @@ import json
 import pathlib
 import tempfile
 import unittest
-from catalog_policy import key, load_policy, publishable
+from catalog_policy import key, load_policy, publishable, public_entry
 
 SPECS = [
     {"repo": "MDO-App-Store", "name": "MDO App Store", "assets": {"store.apk": "MDO App Store", "ai.apk": "MDO AI"}},
@@ -30,6 +30,16 @@ class PolicyTests(unittest.TestCase):
         })
         self.assertTrue(publishable(rules, "Booth", "Booth Camera"))
         self.assertFalse(publishable(rules, "Booth", "Booth Control"))
+
+    def test_public_download_redaction(self):
+        original = {"repo": "Booth", "commercialMode": "paid", "url": "https://github.com/mdo-video/Booth/releases/download/v70/camera.apk"}
+        locked = public_entry(original)
+        self.assertIn("/mdo-license-required/", locked["url"])
+        self.assertNotEqual(original["url"], locked["url"])
+        self.assertEqual(public_entry(locked), locked)
+        with self.assertRaises(ValueError):
+            public_entry(dict(locked, commercialMode="free"))
+        self.assertEqual(public_entry(dict(original, commercialMode="free"))["url"], original["url"])
 
     def test_independent_variants(self):
         rules = self.load({"Booth/Booth Camera": {"visible": False, "mode": "free"}})
