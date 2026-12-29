@@ -28,6 +28,11 @@
       "priceCents": 99,
       "visible": true
     },
+    "Doppia/Doppia": {
+      "mode": "freemium",
+      "priceCents": 500,
+      "visible": true
+    },
     "TorchTest/TorchTest": {
       "mode": "free",
       "visible": false
