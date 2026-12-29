@@ -23,12 +23,12 @@ class PolicyTests(unittest.TestCase):
         self.assertFalse(publishable(rules, "TorchTest", "TorchTest"))
         self.assertTrue(publishable(rules, "Booth", "Booth Camera"))
 
-    def test_paid_and_private_excluded(self):
+    def test_paid_visible_private_excluded(self):
         rules = self.load({
             "Booth/Booth Camera": {"visible": True, "mode": "paid", "priceCents": 999},
             "Booth/Booth Control": {"visible": True, "mode": "private"}
         })
-        self.assertFalse(publishable(rules, "Booth", "Booth Camera"))
+        self.assertTrue(publishable(rules, "Booth", "Booth Camera"))
         self.assertFalse(publishable(rules, "Booth", "Booth Control"))
 
     def test_independent_variants(self):
