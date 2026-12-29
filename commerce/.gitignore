@@ -1,6 +1,9 @@
-wrangler.toml
+wrangler.live.toml
 wrangler.jsonc
 .dev.vars
+.dev.vars.*
+.env
+.env.*
 .wrangler/
 node_modules/
 *.apk

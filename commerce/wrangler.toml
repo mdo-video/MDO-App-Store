@@ -1,0 +1,21 @@
+# Sandbox only. Credentials must be configured as encrypted Worker secrets.
+name = "mdo-commerce-sandbox"
+main = "src/worker.mjs"
+compatibility_date = "2026-01-01"
+workers_dev = true
+preview_urls = false
+keep_vars = true
+
+[vars]
+PAYPAL_ENV = "sandbox"
+PUBLIC_ORIGIN = "https://mdo-commerce-sandbox.donofriomarco-92.workers.dev"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "mdo-commerce-sandbox"
+database_id = "af3a1629-0f76-469f-aa39-47cc1c68924e"
+
+[[r2_buckets]]
+binding = "APKS"
+bucket_name = "mdo-paid-apks-sandbox"
+jurisdiction = "eu"
