@@ -1,4 +1,4 @@
-"""Owner-managed catalog publication rules. Missing rules retain legacy free visibility."""
+"""Owner-managed catalog publication rules. Missing rules retain legacy free visibility; paid apps stay discoverable."""
 import json
 
 MODES = {"free", "freemium", "paid", "private"}
