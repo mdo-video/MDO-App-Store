@@ -30,6 +30,6 @@ def load_policy(path, specs):
 
 def publishable(rules, repo, name):
     rule = rules.get(key(repo, name), {"visible": True, "mode": "free"})
-    # Paid/private apps are deliberately excluded from PUBLIC downloadable
-    # catalog until payment, entitlement and controlled distribution exist.
-    return rule["visible"] and rule["mode"] in ("free", "freemium")
+    # Paid apps remain discoverable; the client gates installation on entitlement.
+    # Private apps remain excluded entirely.
+    return rule["visible"] and rule["mode"] != "private"
