@@ -405,7 +405,7 @@ class MainActivity:ComponentActivity(){
                                                     Spacer(Modifier.width(12.dp))
                                                     Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)){
                                                         Text(e.name,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold,maxLines=2,overflow=TextOverflow.Ellipsis)
-                                                        Text(if(state.detail.isNotBlank())state.detail.take(140) else if(isUpdate&&tab==1)"v"+info?.versionName+" → "+e.version else if(isUpdate)"Aggiornamento disponibile" else AppGuides.find(e.name)?.summary?:catalogCategory(e.name),style=MaterialTheme.typography.bodySmall,color=if(isUpdate)colors.primary else colors.onSurfaceVariant,maxLines=2,overflow=TextOverflow.Ellipsis)
+                                                        Text(when { e.commercialMode=="paid" -> "A pagamento · "+(e.priceCents?.let{"%.2f €".format(java.util.Locale.ITALY,it/100.0)}?:"prezzo da definire")+" · licenza richiesta"; e.commercialMode=="freemium" -> "Freemium · "+(AppGuides.find(e.name)?.summary?:catalogCategory(e.name)); state.detail.isNotBlank() -> state.detail.take(140); isUpdate&&tab==1 -> "v"+info?.versionName+" → "+e.version; isUpdate -> "Aggiornamento disponibile"; else -> AppGuides.find(e.name)?.summary?:catalogCategory(e.name) },style=MaterialTheme.typography.bodySmall,color=if(e.commercialMode=="paid")colors.tertiary else if(isUpdate)colors.primary else colors.onSurfaceVariant,maxLines=2,overflow=TextOverflow.Ellipsis)
                                                     }
                                                 }
                                                 Spacer(Modifier.width(6.dp))
@@ -416,7 +416,7 @@ class MainActivity:ComponentActivity(){
                                                     else if(!packageManager.canRequestPackageInstalls())authorize(listOf(e))
                                                     else{Store.request(this@MainActivity,e);tick++}
                                                 }
-                                                if(action=="Aggiorna"||action=="Installa"||action=="Conferma"||action=="Continua")Button(onClick=perform,enabled=Store.compatible(e),contentPadding=PaddingValues(horizontal=12.dp,vertical=8.dp)){Text(action,style=MaterialTheme.typography.labelMedium)}
+                                                if(action=="Aggiorna"||action=="Installa"||action=="Conferma"||action=="Continua")Button(onClick=perform,enabled=Store.compatible(e)&&e.commercialMode!="paid",contentPadding=PaddingValues(horizontal=12.dp,vertical=8.dp)){Text(if(e.commercialMode=="paid")"A pagamento" else action,style=MaterialTheme.typography.labelMedium)}
                                                 else FilledTonalButton(onClick=perform,enabled=state.phase!=Store.Phase.UNSUPPORTED&&!active,contentPadding=PaddingValues(horizontal=12.dp,vertical=8.dp)){Text(action,style=MaterialTheme.typography.labelMedium)}
                                             }
                                             HorizontalDivider(color=colors.outlineVariant.copy(alpha=.35f))
@@ -555,7 +555,7 @@ class MainActivity:ComponentActivity(){
                                             Text(when(state.phase){Store.Phase.UPDATE->"Aggiorna";Store.Phase.AVAILABLE->"Installa";else->"Continua installazione"})
                                         }
                                     }
-                                    if(state.detail.isNotBlank())Text(state.detail,style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                                    if(e.commercialMode=="paid")Text("Questa app è visibile nel catalogo ma acquisto e verifica della licenza non sono ancora attivi. L’installazione resta bloccata finché non sarà disponibile il sistema di licenze.",style=MaterialTheme.typography.bodySmall,color=colors.tertiary)\n                                    if(e.commercialMode=="freemium")Text("Versione base gratuita · le funzioni premium saranno disponibili con licenza.",style=MaterialTheme.typography.bodySmall,color=colors.primary)\n                                    if(state.detail.isNotBlank())Text(state.detail,style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
                                     if(state.phase in setOf(Store.Phase.DOWNLOADING,Store.Phase.INSTALLING,Store.Phase.QUEUED))LinearProgressIndicator(Modifier.fillMaxWidth())
                                     if(state.phase==Store.Phase.UNSUPPORTED)Text("Non compatibile con questo dispositivo",style=MaterialTheme.typography.bodyMedium,color=colors.error)
                                     Screenshots(e.name)
