@@ -6,7 +6,7 @@ on:
     paths: ['.github/workflows/conti-signer.yml']
   workflow_dispatch:
   schedule:
-    - cron: '* * * * *'
+    - cron: '*/5 * * * *'
 permissions:
   contents: read
 concurrency:
