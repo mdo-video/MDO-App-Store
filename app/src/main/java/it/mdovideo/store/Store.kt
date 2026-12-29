@@ -26,6 +26,7 @@ internal data class Entry(val name:String,val repo:String,val pkg:String,val ver
         fun read(o:JSONObject)=Entry(o.getString("name"),o.getString("repo"),o.getString("package"),o.getString("version"),o.getLong("code"),o.getInt("target"),o.getInt("min"),o.getLong("bytes"),o.getString("sha256"),o.getString("signer"),o.getString("url"),o.optString("notes"),o.optString("icon").takeIf{it.length<=54000}.orEmpty(),o.optString("commercialMode","free").takeIf{it in setOf("free","freemium","paid")}?:"free",o.optInt("priceCents",-1).takeIf{it in 1..1_000_000})
     }
 }
+// Catalog entries carry commercial mode and optional cents-based price for client-side display and access gating.
 internal object Store {
     const val catalogUrl="https://github.com/mdo-video/MDO-App-Store/releases/download/catalog-v1/catalog-v2.json"
     private val repoName=Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
