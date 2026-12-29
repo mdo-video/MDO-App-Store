@@ -1,7 +1,7 @@
 """Build catalog from stable public GitHub releases with verified APK metadata."""
 import hashlib,json,os,re,subprocess,tempfile,pathlib,urllib.request,datetime,sys
 import base64,io,zipfile,struct,html
-from catalog_policy import load_policy, publishable, spec_labels
+from catalog_policy import load_policy, publishable, spec_labels, key
 from PIL import Image
 import cairosvg
 from importlib.machinery import SourceFileLoader
@@ -134,6 +134,9 @@ old=[x for x in (json.loads(PREV.read_text()).get('apps',[]) if PREV.exists() el
 for entry in old:
     if entry['repo']=='TorchTest' and not valid_icon(entry.get('icon','')):
         entry['icon']=torch_source_icon();entry['icon_method']='official-source'
+def commercial_fields(repo,name):
+    rule=rules.get(key(repo,name),{'visible':True,'mode':'free'})
+    return {'commercialMode':rule['mode'],'priceCents':rule.get('priceCents')}
 cache={(x['repo'],x['url'],x['sha256']):x for x in old}
 apps=[]
 AAPT=os.environ['AAPT']; SIGN=os.environ['APKSIGNER']
@@ -155,7 +158,7 @@ for spec in specs:
             digest=asset.get('digest') or ''; sha=digest.removeprefix('sha256:'); url=asset['browser_download_url']; size=asset['size']
             assert re.fullmatch('[a-f0-9]{64}',sha) and 0<size<=500_000_000 and url.startswith(f'https://github.com/mdo-video/{repo}/releases/download/') and url.endswith('.apk')
             if (repo,url,sha) in cache and valid_icon(cache[(repo,url,sha)].get('icon','')):
-                fresh.append(cache[(repo,url,sha)]);continue
+                fresh.append(dict(cache[(repo,url,sha)],**commercial_fields(repo,label)));continue
             with tempfile.TemporaryDirectory() as td:
                 file=pathlib.Path(td)/'app.apk'; h=hashlib.sha256();n=0
                 with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'MDO-App-Store'}),timeout=45) as src,file.open('wb') as dst:
@@ -194,7 +197,7 @@ for spec in specs:
                     icon=prior['icon'];method=prior.get('icon_method','apk-original')
                 assert valid_icon(icon),f'{name}: Android non ha restituito una icona valida'
                 print(f'{label}: icona Android originale verificata')
-                fresh.append(dict(name=label,repo=repo,package=pkg,code=code,version=version,target=int(target.group(1)),min=int(minimum.group(1)),bytes=size,sha256=sha,signer=signers[0].lower(),url=url,notes=(release.get('body') or '')[:3000],icon=icon,icon_method=method))
+                fresh.append(dict(name=label,repo=repo,package=pkg,code=code,version=version,target=int(target.group(1)),min=int(minimum.group(1)),bytes=size,sha256=sha,signer=signers[0].lower(),url=url,notes=(release.get('body') or '')[:3000],icon=icon,icon_method=method,**commercial_fields(repo,label)))
         if not fresh:raise RuntimeError('nessun APK compatibile')
         apps.extend(fresh)
     except Exception as e:
