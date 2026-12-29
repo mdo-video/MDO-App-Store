@@ -15,7 +15,7 @@ on:
 permissions:
   contents: write
 concurrency:
-  group: mdo-store-publication
+  group: mdo-store-catalog
   cancel-in-progress: false
 jobs:
   catalog:
