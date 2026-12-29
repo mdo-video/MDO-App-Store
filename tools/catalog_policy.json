@@ -1,9 +1,14 @@
 {
-  "schema": 1,
   "apps": {
+    "Booth/Booth Camera": {
+      "mode": "paid",
+      "priceCents": 1500,
+      "visible": true
+    },
     "TorchTest/TorchTest": {
-      "visible": false,
-      "mode": "free"
+      "mode": "free",
+      "visible": false
     }
-  }
+  },
+  "schema": 1
 }
