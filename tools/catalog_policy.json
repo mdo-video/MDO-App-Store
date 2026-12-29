@@ -23,6 +23,11 @@
       "mode": "free",
       "visible": false
     },
+    "Conti/Conti": {
+      "mode": "paid",
+      "priceCents": 99,
+      "visible": true
+    },
     "TorchTest/TorchTest": {
       "mode": "free",
       "visible": false
