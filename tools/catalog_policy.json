@@ -10,6 +10,19 @@
       "priceCents": 1500,
       "visible": true
     },
+    "Booth/Booth Tablet": {
+      "mode": "paid",
+      "priceCents": 1500,
+      "visible": true
+    },
+    "BoothDediche-Android-8/Booth Dediche Android 8": {
+      "mode": "free",
+      "visible": false
+    },
+    "BoothDedicheTV/Booth Dediche TV": {
+      "mode": "free",
+      "visible": false
+    },
     "TorchTest/TorchTest": {
       "mode": "free",
       "visible": false
