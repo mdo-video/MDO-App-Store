@@ -1,5 +1,10 @@
 {
   "apps": {
+    "Acqua/Acqua": {
+      "mode": "paid",
+      "priceCents": 299,
+      "visible": true
+    },
     "Booth/Booth Camera": {
       "mode": "paid",
       "priceCents": 1499,
