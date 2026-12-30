@@ -8,6 +8,7 @@ p.add_argument("--catalog", required=True, type=pathlib.Path)
 p.add_argument("--sku", required=True)
 p.add_argument("--apk", required=True, type=pathlib.Path)
 p.add_argument("--bucket", required=True)
+p.add_argument("--jurisdiction", choices=("eu", "fedramp"), help="R2 bucket jurisdiction; required for a jurisdiction-restricted bucket")
 p.add_argument("--wrangler", default="wrangler")
 p.add_argument("--sandbox", action="store_true")
 a=p.parse_args()
@@ -29,5 +30,11 @@ with a.apk.open("rb") as f:
 if digest!=entry["sha256"] or a.apk.stat().st_size!=entry["bytes"]:
     sys.exit("APK digest/size mismatch; upload blocked.")
 key=f'{a.sku}/{entry["code"]}-{digest}.apk'
-subprocess.run([a.wrangler,"r2","object","put",f"{a.bucket}/{key}","--file",str(a.apk),"--content-type","application/vnd.android.package-archive","--remote"],check=True)
+jurisdiction = a.jurisdiction or ("eu" if a.bucket == "mdo-paid-apks-live" else None)
+if a.bucket == "mdo-paid-apks-live" and jurisdiction != "eu":
+    sys.exit("The production MDO bucket is in the EU jurisdiction.")
+command = [a.wrangler,"r2","object","put",f"{a.bucket}/{key}","--file",str(a.apk),"--content-type","application/vnd.android.package-archive","--remote"]
+if jurisdiction:
+    command += ["--jurisdiction",jurisdiction]
+subprocess.run(command,check=True)
 print("Verified private object staged:",key)
