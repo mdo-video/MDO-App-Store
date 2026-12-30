@@ -42,6 +42,36 @@
       "mode": "private",
       "visible": true
     },
+    "KelvinMeter/KelvinMeter": {
+      "mode": "paid",
+      "priceCents": 99,
+      "visible": true
+    },
+    "MDO-App-Store/MDO AI": {
+      "mode": "paid",
+      "priceCents": 599,
+      "visible": true
+    },
+    "MotionCues/MotionCues": {
+      "mode": "paid",
+      "priceCents": 99,
+      "visible": true
+    },
+    "PromptBox/Prisma": {
+      "mode": "paid",
+      "priceCents": 399,
+      "visible": true
+    },
+    "Rifornimento/Rifornimento": {
+      "mode": "paid",
+      "priceCents": 499,
+      "visible": true
+    },
+    "Silent/Silent": {
+      "mode": "paid",
+      "priceCents": 99,
+      "visible": true
+    },
     "TorchTest/TorchTest": {
       "mode": "free",
       "visible": false
