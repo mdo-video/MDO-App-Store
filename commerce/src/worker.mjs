@@ -24,6 +24,9 @@ const random = () => Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.
 const hash = async token => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(token))),b=>b.toString(16).padStart(2,"0")).join("");
 const cookie = token => COOKIE+"="+token+"; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=31536000";
 function config(env){
+  // Production must never become purchasable just because its secrets and bindings exist.
+  // This is a separate, explicit server-side launch gate; sandbox remains unchanged.
+  if (env.PAYPAL_ENV === "live" && env.LIVE_PAYMENTS_ENABLED !== "true") fail(503,"Vendite non ancora attive.");
   if (!["live","sandbox"].includes(env.PAYPAL_ENV) || !env.PAYPAL_CLIENT_ID || !env.PAYPAL_CLIENT_SECRET ||
       !env.PAYPAL_MERCHANT_ID || env.PAYPAL_MERCHANT_ID.startsWith("REPLACE") || !env.PUBLIC_ORIGIN ||
       !env.PUBLIC_ORIGIN.startsWith("https://") || env.PUBLIC_ORIGIN.includes("REPLACE") || !env.DB || !env.APKS) fail(503,"Acquisti non ancora configurati.");
