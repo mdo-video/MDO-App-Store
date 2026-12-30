@@ -229,7 +229,13 @@ class MainActivity:ComponentActivity(){
                 else->apps.sortedBy{it.name.lowercase()}
             }
         }else emptyList()
-        val featured=remember(entries){listOf("MotionCues","Prisma","Doppia","Rifornimento","InTempo").mapNotNull{n->entries.firstOrNull{it.name.equals(n,true)}}.take(5)}
+        // Stable for a day; recalculated on a catalog change or the next UTC day.
+        val featuredDay=System.currentTimeMillis()/86_400_000L
+        val featured=remember(entries,featuredDay){
+            FeaturedPolicy.select(
+                entries.filter{it.pkg!=packageName && Store.compatible(it)},
+                featuredDay, {it.pkg}, {it.publishedAt}, {it.catalogAddedAt})
+        }
         MaterialTheme(colorScheme=colors){
             Scaffold(containerColor=colors.background,bottomBar={
                 Box(Modifier.navigationBarsPadding().padding(horizontal=14.dp,vertical=8.dp)){

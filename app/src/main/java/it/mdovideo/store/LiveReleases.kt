@@ -53,7 +53,7 @@ internal object LiveReleases {
         val known=previous.associateBy{it.pkg}
         val base=central.map{e->
             if(e.commercialMode=="paid")e else known[e.pkg]?.takeIf{it.commercialMode!="paid"&&LiveReleasePolicy.accepts(e.repo,e.pkg,e.code,e.signer,it.repo,it.pkg,it.code,it.signer)}
-                ?.copy(commercialMode=e.commercialMode,priceCents=e.priceCents) ?: e
+                ?.copy(commercialMode=e.commercialMode,priceCents=e.priceCents,publishedAt=e.publishedAt,catalogAddedAt=e.catalogAddedAt) ?: e
         }
         val now=SystemClock.elapsedRealtime()
         if(!force&&lastProbe?.let{now-it<INTERVAL_MS}==true)return base

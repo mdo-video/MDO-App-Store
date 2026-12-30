@@ -151,6 +151,9 @@ for spec in specs:
         else:
             release=json.loads(subprocess.check_output(['gh','api',f'repos/mdo-video/{repo}/releases/latest'],text=True,stderr=subprocess.DEVNULL))
         assert not release['draft'] and not release['prerelease']
+        # Actual release publication time, not the catalog rebuild date.
+        published_at=release.get('published_at')
+        published_ms=int(datetime.datetime.fromisoformat(published_at.replace('Z','+00:00')).timestamp()*1000) if published_at else 0
         for asset in release['assets']:
             name=asset['name']; label=spec.get('assets',{}).get(name)
             if not label and spec.get('pattern') and re.fullmatch(spec['pattern'],name):label=spec['name']
@@ -158,7 +161,8 @@ for spec in specs:
             digest=asset.get('digest') or ''; sha=digest.removeprefix('sha256:'); url=asset['browser_download_url']; size=asset['size']
             assert re.fullmatch('[a-f0-9]{64}',sha) and 0<size<=500_000_000 and url.startswith(f'https://github.com/mdo-video/{repo}/releases/download/') and url.endswith('.apk')
             if (repo,url,sha) in cache and valid_icon(cache[(repo,url,sha)].get('icon','')):
-                fresh.append(dict(cache[(repo,url,sha)],**commercial_fields(repo,label)));continue
+                cached=cache[(repo,url,sha)]
+                fresh.append(dict(cached,publishedAt=published_ms,catalogAddedAt=cached.get('catalogAddedAt',0),**commercial_fields(repo,label)));continue
             with tempfile.TemporaryDirectory() as td:
                 file=pathlib.Path(td)/'app.apk'; h=hashlib.sha256();n=0
                 with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'MDO-App-Store'}),timeout=45) as src,file.open('wb') as dst:
@@ -197,7 +201,7 @@ for spec in specs:
                     icon=prior['icon'];method=prior.get('icon_method','apk-original')
                 assert valid_icon(icon),f'{name}: Android non ha restituito una icona valida'
                 print(f'{label}: icona Android originale verificata')
-                fresh.append(dict(name=label,repo=repo,package=pkg,code=code,version=version,target=int(target.group(1)),min=int(minimum.group(1)),bytes=size,sha256=sha,signer=signers[0].lower(),url=url,notes=(release.get('body') or '')[:3000],icon=icon,icon_method=method,**commercial_fields(repo,label)))
+                fresh.append(dict(name=label,repo=repo,package=pkg,code=code,version=version,target=int(target.group(1)),min=int(minimum.group(1)),bytes=size,sha256=sha,signer=signers[0].lower(),url=url,notes=(release.get('body') or '')[:3000],icon=icon,icon_method=method,publishedAt=published_ms,catalogAddedAt=prior.get('catalogAddedAt',0) if prior else int(datetime.datetime.now(datetime.timezone.utc).timestamp()*1000),**commercial_fields(repo,label)))
         if not fresh:raise RuntimeError('nessun APK compatibile')
         apps.extend(fresh)
     except Exception as e:

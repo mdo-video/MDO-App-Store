@@ -44,6 +44,10 @@ jobs:
         run: |
           kotlinc app/src/main/java/it/mdovideo/store/QueuePolicy.kt tests/QueueChecks.kt -include-runtime -d "$RUNNER_TEMP/queue-checks.jar"
           java -jar "$RUNNER_TEMP/queue-checks.jar"
+      - name: Featured rotation checks
+        run: |
+          kotlinc app/src/main/java/it/mdovideo/store/FeaturedPolicy.kt tests/FeaturedChecks.kt -include-runtime -d "$RUNNER_TEMP/featured-checks.jar"
+          java -jar "$RUNNER_TEMP/featured-checks.jar"
       - name: Live release logic checks
         run: |
           kotlinc app/src/main/java/it/mdovideo/store/LiveReleasePolicy.kt tests/LiveReleaseChecks.kt -include-runtime -d "$RUNNER_TEMP/live-release-checks.jar"

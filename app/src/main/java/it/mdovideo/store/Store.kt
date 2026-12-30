@@ -21,9 +21,9 @@ import java.net.URL
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
-internal data class Entry(val name:String,val repo:String,val pkg:String,val version:String,val code:Long,val target:Int,val min:Int,val bytes:Long,val sha:String,val signer:String,val url:String,val notes:String,val icon:String,val commercialMode:String="free",val priceCents:Int?=null) {
+internal data class Entry(val name:String,val repo:String,val pkg:String,val version:String,val code:Long,val target:Int,val min:Int,val bytes:Long,val sha:String,val signer:String,val url:String,val notes:String,val icon:String,val commercialMode:String="free",val priceCents:Int?=null,val publishedAt:Long=0L,val catalogAddedAt:Long=0L) {
     companion object {
-        fun read(o:JSONObject)=Entry(o.getString("name"),o.getString("repo"),o.getString("package"),o.getString("version"),o.getLong("code"),o.getInt("target"),o.getInt("min"),o.getLong("bytes"),o.getString("sha256"),o.getString("signer"),o.getString("url"),o.optString("notes"),o.optString("icon").takeIf{it.length<=54000}.orEmpty(),o.optString("commercialMode","free").takeIf{it in setOf("free","freemium","paid")}?:"free",o.optInt("priceCents",-1).takeIf{it in 1..1_000_000})
+        fun read(o:JSONObject)=Entry(o.getString("name"),o.getString("repo"),o.getString("package"),o.getString("version"),o.getLong("code"),o.getInt("target"),o.getInt("min"),o.getLong("bytes"),o.getString("sha256"),o.getString("signer"),o.getString("url"),o.optString("notes"),o.optString("icon").takeIf{it.length<=54000}.orEmpty(),o.optString("commercialMode","free").takeIf{it in setOf("free","freemium","paid")}?:"free",o.optInt("priceCents",-1).takeIf{it in 1..1_000_000},o.optLong("publishedAt",0L).coerceAtLeast(0L),o.optLong("catalogAddedAt",0L).coerceAtLeast(0L))
     }
 }
 // Catalog entries carry commercial mode and optional cents-based price for client-side display and access gating.
@@ -222,7 +222,7 @@ internal object Store {
         entries.forEach{e->array.put(JSONObject().put("name",e.name).put("repo",e.repo).put("package",e.pkg).put("version",e.version)
             .put("code",e.code).put("target",e.target).put("min",e.min).put("bytes",e.bytes).put("sha256",e.sha)
             .put("signer",e.signer).put("url",e.url).put("notes",e.notes).put("icon",e.icon)
-            .put("commercialMode",e.commercialMode).put("priceCents",e.priceCents ?: JSONObject.NULL))}
+            .put("commercialMode",e.commercialMode).put("priceCents",e.priceCents ?: JSONObject.NULL).put("publishedAt",e.publishedAt).put("catalogAddedAt",e.catalogAddedAt))}
         val raw=JSONObject().put("schema",1).put("apps",array).toString().toByteArray(Charsets.UTF_8)
         val af=android.util.AtomicFile(catalogFile(c));val stream=af.startWrite()
         try{stream.write(raw);af.finishWrite(stream)}catch(e:Exception){af.failWrite(stream);throw e}
