@@ -48,7 +48,7 @@ One-time setup in the owner's Cloudflare and PayPal Developer accounts:
 
 ## Production cutover (only after test and owner approval)
 1. Use distinct live credentials, merchant ID, private D1/R2 and a live Worker origin.
-   The worker refuses to start without configuration. Do not flip the sandbox deployment live.
+   Keep `LIVE_PAYMENTS_ENABLED=false` (or absent) while staging. The worker refuses all live checkout and license routes unless the server-side value is exactly the string `true`, even when credentials and bindings are present. Do not flip the sandbox deployment live. Only set `LIVE_PAYMENTS_ENABLED=true` as part of the approved production cutover after completing the steps below; a rollback to `false` also temporarily disables existing license downloads and recovery.
 2. Stage signed APKs into the private R2 bucket using
    `python3 tools/upload-paid.py --catalog catalog-v2.json --sku PACKAGE --apk SIGNED_FILE --bucket YOUR_PRIVATE_BUCKET`.
    It validates the exact catalog bytes and SHA-256 before uploading.
