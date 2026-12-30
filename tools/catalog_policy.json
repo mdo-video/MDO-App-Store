@@ -38,6 +38,10 @@
       "priceCents": 1499,
       "visible": true
     },
+    "DriveBridge/DriveBridge": {
+      "mode": "private",
+      "visible": true
+    },
     "TorchTest/TorchTest": {
       "mode": "free",
       "visible": false
