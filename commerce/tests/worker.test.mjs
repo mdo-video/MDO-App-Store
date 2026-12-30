@@ -23,6 +23,22 @@ test("capture matches reference, merchant, currency, amount and unambiguous comp
   assert.equal(validCurrentCapture({...capture,status:"REFUNDED"},purchase),false);
   assert.equal(validCurrentCapture(capture,purchase),true);
 });
+test("live mode fails closed even when secrets and bindings are configured",async()=>{
+  const old=globalThis.fetch;
+  let calls=0;
+  globalThis.fetch=async()=>{calls++;throw Error("Live payment disabled");};
+  const mustNotAccess=new Proxy({},{get(){calls++;throw Error("Resource should not be accessed");}});
+  const env={DB:mustNotAccess,APKS:mustNotAccess,PAYPAL_ENV:"live",PUBLIC_ORIGIN:origin,PAYPAL_MERCHANT_ID:merchant,PAYPAL_CLIENT_ID:"id",PAYPAL_CLIENT_SECRET:"secret"};
+  try {
+    for(const enabled of [undefined,"false",false,true,"TRUE","1"]){
+      for(const [path,method] of [["/","GET"],["/checkout","POST"],["/capture","POST"],["/download?sku="+sku,"GET"]]){
+        const response=await worker.fetch(new Request(origin+path,{method,headers:method==="POST"?{Origin:origin,"Content-Type":"application/x-www-form-urlencoded"}:undefined,body:method==="POST"?"sku="+sku:undefined}),{...env,LIVE_PAYMENTS_ENABLED:enabled});
+        assert.equal(response.status,503);assert.match(await response.text(),/Vendite non ancora attive/);
+      }
+    }
+    assert.equal(calls,0);
+  } finally {globalThis.fetch=old;}
+});
 function database(){
   const db=new DatabaseSync(":memory:");db.exec(readFileSync(new URL("../schema.sql",import.meta.url),"utf8"));
   return {prepare(sql){const stmt=db.prepare(sql);return {bind(...args){return {first:async()=>stmt.get(...args),run:async()=>stmt.run(...args)}}}}};
