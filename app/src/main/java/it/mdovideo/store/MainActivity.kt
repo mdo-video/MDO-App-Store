@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -256,7 +257,7 @@ class MainActivity:ComponentActivity(){
                 Box(Modifier.fillMaxSize().padding(pad),contentAlignment=Alignment.TopCenter){
                     PullToRefreshBox(isRefreshing=refreshing,onRefresh={refresh(true)},modifier=Modifier.widthIn(max=820.dp).fillMaxSize()){
                     val listState=key(tab){rememberLazyListState()}
-                    LazyColumn(Modifier.fillMaxSize(),state=listState,contentPadding=PaddingValues(horizontal=18.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(if(tab==3)8.dp else 12.dp)){
+                    LazyColumn(Modifier.fillMaxSize(),state=listState,contentPadding=PaddingValues(horizontal=18.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(if(tab==0||tab==3)8.dp else 12.dp)){
                         item{
                             Row(verticalAlignment=Alignment.CenterVertically){
                                 Image(painterResource(R.drawable.store_icon),null,Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)))
@@ -390,12 +391,12 @@ class MainActivity:ComponentActivity(){
                             }
                             val sections=when(tab){
                                 1->listOf("Da aggiornare" to updates)
-                                else->if(category=="Tutte")listOf("Gratuite e freemium" to filtered.filter{it.commercialMode!="paid"}.sortedBy{it.name.lowercase()},"A pagamento" to filtered.filter{it.commercialMode=="paid"}.sortedBy{it.name.lowercase()}) else listOf(category to filtered.sortedBy{it.name.lowercase()})
+                                else->if(category=="Tutte")listOf("Gratuite" to filtered.filter{it.commercialMode=="free"}.sortedBy{it.name.lowercase()},"Freemium" to filtered.filter{it.commercialMode=="freemium"}.sortedBy{it.name.lowercase()},"A pagamento" to filtered.filter{it.commercialMode=="paid"}.sortedBy{it.name.lowercase()}) else listOf(category to filtered.sortedBy{it.name.lowercase()})
                             }
                             sections.filter{it.second.isNotEmpty()}.forEach{(label,list)->
                                 item(key="section-"+label){Row(Modifier.fillMaxWidth().padding(top=6.dp,start=3.dp,end=3.dp),verticalAlignment=Alignment.CenterVertically){
                                     Text(label,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f))
-                                    Text(list.size.toString(),style=MaterialTheme.typography.labelMedium,color=colors.onSurfaceVariant)
+                                    Text("${list.size} app",style=MaterialTheme.typography.labelMedium,color=colors.onSurfaceVariant)
                                 }}
                                 items(list,key={it.pkg}){e->
                                             val info=installed[e];val state=states[e]?:Store.UiState(Store.Phase.AVAILABLE);val isUpdate=info!=null&&Store.code(info)<e.code
@@ -405,29 +406,42 @@ class MainActivity:ComponentActivity(){
                                                 Store.Phase.QUEUED->"In coda";Store.Phase.DOWNLOADING->"Download";Store.Phase.INSTALLING->"Installazione"
                                                 Store.Phase.CONFIRM->"Conferma";Store.Phase.RESUME->if(Store.sessionPending(this@MainActivity,e.pkg))"Continua" else "Installa";Store.Phase.UNSUPPORTED->"Non compatibile"
                                             }
-                                            Row(Modifier.fillMaxWidth().heightIn(min=80.dp).padding(horizontal=2.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically){
-                                                Row(Modifier.weight(1f).heightIn(min=48.dp).clip(RoundedCornerShape(12.dp))
-                                                    .clickable(role=Role.Button,onClickLabel="Apri scheda "+e.name){selected=e},verticalAlignment=Alignment.CenterVertically){
-                                                    CatalogIcon(e,info!=null,56)
-                                                    Spacer(Modifier.width(12.dp))
-                                                    Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)){
-                                                        Text(e.name,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold,maxLines=2,overflow=TextOverflow.Ellipsis)
-                                                        Text(when { e.commercialMode=="paid" -> "A pagamento · "+(e.priceCents?.let{"%.2f €".format(java.util.Locale.ITALY,it/100.0)}?:"prezzo da definire")+" · licenza richiesta"; e.commercialMode=="freemium" -> "Freemium · "+(AppGuides.find(e.name)?.summary?:catalogCategory(e.name)); state.detail.isNotBlank() -> state.detail.take(140); isUpdate&&tab==1 -> "v"+info?.versionName+" → "+e.version; isUpdate -> "Aggiornamento disponibile"; else -> AppGuides.find(e.name)?.summary?:catalogCategory(e.name) },style=MaterialTheme.typography.bodySmall,color=if(e.commercialMode=="paid")colors.tertiary else if(isUpdate)colors.primary else colors.onSurfaceVariant,maxLines=2,overflow=TextOverflow.Ellipsis)
-                                                    }
-                                                }
-                                                Spacer(Modifier.width(6.dp))
-                                                val perform:()->Unit={
-                                                    if(state.phase==Store.Phase.CONFIRM||state.phase==Store.Phase.RESUME){
-                                                        if(!packageManager.canRequestPackageInstalls())authorize(listOf(e)) else{Store.recoverSession(this@MainActivity,e);tick++}
-                                                    }else if(state.phase==Store.Phase.READY){openApp(e)}
-                                                    else if(!packageManager.canRequestPackageInstalls())authorize(listOf(e))
-                                                    else{Store.request(this@MainActivity,e);tick++}
-                                                }
-                                                if(e.commercialMode=="paid"&&action!="Apri")Button(onClick={selected=e},enabled=Store.compatible(e),contentPadding=PaddingValues(horizontal=12.dp,vertical=8.dp)){Text("A pagamento",style=MaterialTheme.typography.labelMedium)}
-                                                else if(action=="Aggiorna"||action=="Installa"||action=="Conferma"||action=="Continua")Button(onClick=perform,enabled=Store.compatible(e),contentPadding=PaddingValues(horizontal=12.dp,vertical=8.dp)){Text(action,style=MaterialTheme.typography.labelMedium)}
-                                                else FilledTonalButton(onClick=perform,enabled=state.phase!=Store.Phase.UNSUPPORTED&&!active,contentPadding=PaddingValues(horizontal=12.dp,vertical=8.dp)){Text(action,style=MaterialTheme.typography.labelMedium)}
+                                            val perform:()->Unit={
+                                                if(state.phase==Store.Phase.CONFIRM||state.phase==Store.Phase.RESUME){
+                                                    if(!packageManager.canRequestPackageInstalls())authorize(listOf(e)) else{Store.recoverSession(this@MainActivity,e);tick++}
+                                                }else if(state.phase==Store.Phase.READY){openApp(e)}
+                                                else if(!packageManager.canRequestPackageInstalls())authorize(listOf(e))
+                                                else{Store.request(this@MainActivity,e);tick++}
                                             }
-                                            HorizontalDivider(color=colors.outlineVariant.copy(alpha=.35f))
+                                            if(tab==0){
+                                                ExploreAppCard(
+                                                    e=e, installed=info!=null, state=state,
+                                                    compatible=Store.compatible(e), action=action,
+                                                    onDetails={selected=e},
+                                                    onAction={
+                                                        if(e.commercialMode=="paid"){
+                                                            if(info!=null)openApp(e) else selected=e
+                                                        }else if(state.phase==Store.Phase.UNSUPPORTED)selected=e
+                                                        else perform()
+                                                    }
+                                                )
+                                            }else{
+                                                Row(Modifier.fillMaxWidth().heightIn(min=80.dp).padding(horizontal=2.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically){
+                                                    Row(Modifier.weight(1f).heightIn(min=48.dp).clip(RoundedCornerShape(12.dp))
+                                                        .clickable(role=Role.Button,onClickLabel="Apri scheda "+e.name){selected=e},verticalAlignment=Alignment.CenterVertically){
+                                                        CatalogIcon(e,info!=null,56)
+                                                        Spacer(Modifier.width(12.dp))
+                                                        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)){
+                                                            Text(e.name,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold,maxLines=2,overflow=TextOverflow.Ellipsis)
+                                                            Text(when { state.detail.isNotBlank() -> state.detail.take(140); isUpdate -> "v"+info?.versionName+" → "+e.version; else -> catalogSubtitle(e.name) },style=MaterialTheme.typography.bodySmall,color=if(isUpdate)colors.primary else colors.onSurfaceVariant,maxLines=2,overflow=TextOverflow.Ellipsis)
+                                                        }
+                                                    }
+                                                    Spacer(Modifier.width(6.dp))
+                                                    if(action=="Aggiorna"||action=="Installa"||action=="Conferma"||action=="Continua")Button(onClick=perform,enabled=Store.compatible(e),contentPadding=PaddingValues(horizontal=12.dp,vertical=8.dp)){Text(action,style=MaterialTheme.typography.labelMedium)}
+                                                    else FilledTonalButton(onClick=perform,enabled=state.phase!=Store.Phase.UNSUPPORTED&&!active,contentPadding=PaddingValues(horizontal=12.dp,vertical=8.dp)){Text(action,style=MaterialTheme.typography.labelMedium)}
+                                                }
+                                                HorizontalDivider(color=colors.outlineVariant.copy(alpha=.35f))
+                                            }
                                 }
                             }
                             if(!refreshing&&sections.all{it.second.isEmpty()})item{Text(if(entries.isEmpty())"Catalogo ancora vuoto." else if(tab==1)"Non ci sono aggiornamenti disponibili." else "Nessuna app trovata.",color=colors.onSurfaceVariant,modifier=Modifier.padding(8.dp))}
@@ -564,15 +578,31 @@ class MainActivity:ComponentActivity(){
                                         }
                                     }
                                     if(e.commercialMode=="paid"){
-                                        val price=e.priceCents?.let{"%.2f €".format(java.util.Locale.ITALY,it/100.0)}?:"Prezzo da definire"
-                                        Text("A pagamento · "+price,style=MaterialTheme.typography.titleMedium,color=colors.tertiary)
-                                        Button(onClick={
+                                        val price=catalogPrice(e.priceCents)
+                                        val purchasePage:()->Unit={
                                             val slug=Uri.encode(e.name.replace(' ','-'))
                                             startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://mdo-video.github.io/MDO-App-Store/"+slug+"/")))
-                                        },modifier=Modifier.fillMaxWidth()){Text("Acquisto e ripristino licenza")}
-                                        Text("Verifica la disponibilità e recupera gli acquisti dalla pagina ufficiale.",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                                        }
+                                        Surface(Modifier.fillMaxWidth(),shape=RoundedCornerShape(20.dp),color=colors.surfaceContainer){
+                                            Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+                                                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                                                    Text("Acquisto unico",style=MaterialTheme.typography.bodyMedium,color=colors.onSurfaceVariant,modifier=Modifier.weight(1f))
+                                                    if(price!=null)Text(price,style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold,color=colors.onSurface)
+                                                }
+                                                if(current==null){
+                                                    Button(onClick=purchasePage,modifier=Modifier.fillMaxWidth(),enabled=Store.compatible(e)){
+                                                        Text("Disponibilità e acquisto")
+                                                    }
+                                                }else{
+                                                    OutlinedButton(onClick=purchasePage,modifier=Modifier.fillMaxWidth()){
+                                                        Text("Gestisci acquisto")
+                                                    }
+                                                }
+                                                Text("Acquisto e recupero della licenza dalla pagina ufficiale.",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                                            }
+                                        }
                                     }
-                                    if(e.commercialMode=="freemium")Text("Versione base gratuita · le funzioni premium saranno disponibili con licenza.",style=MaterialTheme.typography.bodySmall,color=colors.primary)
+                                    if(e.commercialMode=="freemium")Text("Versione base gratuita · funzioni premium previste con licenza.",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
                                     if(state.detail.isNotBlank())Text(state.detail,style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
                                     if(state.phase in setOf(Store.Phase.DOWNLOADING,Store.Phase.INSTALLING,Store.Phase.QUEUED))LinearProgressIndicator(Modifier.fillMaxWidth())
                                     if(state.phase==Store.Phase.UNSUPPORTED)Text("Non compatibile con questo dispositivo",style=MaterialTheme.typography.bodyMedium,color=colors.error)
@@ -687,6 +717,111 @@ private fun apkSize(bytes:Long):String=if(bytes<1_000_000) "${(bytes+999)/1000} 
     if(bitmap!=null)Image(bitmap,null,Modifier.size(size.dp).clip(shape))
     else Box(Modifier.size(size.dp).clip(shape).background(colors.primaryContainer),contentAlignment=Alignment.Center){
         Text(e.name.take(2).uppercase(),fontWeight=FontWeight.Bold,color=colors.onPrimaryContainer)
+    }
+}
+
+
+/** Short storefront descriptions; the full guides remain available in each app's detail sheet. */
+private fun catalogSubtitle(name:String):String=when(name.lowercase(java.util.Locale.ROOT)){
+    "acqua"->"Diario di idratazione"
+    "booth camera"->"Riprese delle videodediche"
+    "booth control"->"Regia remota delle videodediche"
+    "booth tablet"->"Postazione per gli invitati"
+    "conti"->"Contabilità personale e attività"
+    "doppia"->"Monitoraggio di due Sony"
+    "kelvinmeter"->"Temperatura colore della luce"
+    "mdo ai"->"Assistente AI per le app MDO"
+    "mdo skip"->"Gestione annunci video"
+    "motioncues"->"Indicatori del movimento in viaggio"
+    "prisma"->"Schede, routine e organizzazione"
+    "rifornimento"->"Carburante, consumi e viaggi"
+    "silent"->"Pausa automatica con i rumori"
+    "trading"->"Portafoglio e investimenti"
+    "accantona"->"Accantonamenti sugli incassi"
+    "magazzino marco"->"Inventario e attrezzatura"
+    "intempo","jarvis","in tempo"->"Preparazione, agenda e viaggi"
+    "vicino"->"Trova dispositivi Bluetooth"
+    "share"->"Condivisione di file in rete"
+    "dimmer"->"Luminosità oltre il minimo"
+    "torcia"->"Luce regolabile sullo schermo"
+    "drivebridge"->"Android Auto sul tablet"
+    "mdo app store"->"App e aggiornamenti MDO"
+    else->AppGuides.find(name)?.summary?:catalogCategory(name)
+}
+
+private fun catalogPrice(cents:Int?):String?=cents?.let{java.lang.String.format(java.util.Locale.ITALY,"%.2f €",it/100.0)}
+
+/** Storefront cards keep commerce separate from Android installation status.
+ * The price opens details, never starts a purchase or bypasses a license check.
+ */
+@Composable private fun ExploreAppCard(
+    e:Entry,
+    installed:Boolean,
+    state:Store.UiState,
+    compatible:Boolean,
+    action:String,
+    onDetails:()->Unit,
+    onAction:()->Unit
+){
+    val colors=MaterialTheme.colorScheme
+    val paid=e.commercialMode=="paid"
+    val active=state.phase in setOf(Store.Phase.QUEUED,Store.Phase.DOWNLOADING,Store.Phase.INSTALLING)
+    val price=catalogPrice(e.priceCents)
+    val label=when{
+        paid&&installed->"Apri"
+        active->if(state.phase==Store.Phase.QUEUED)"In coda" else "In corso"
+        !compatible&&state.phase!=Store.Phase.READY->"Info"
+        paid->price?:"Dettagli"
+        else->action
+    }
+    val purchase=paid&&!installed&&compatible&&!active
+    val enabled=(!active||paid&&installed)
+    val important=purchase||label in setOf("Installa","Aggiorna","Conferma","Continua")
+    val identity:@Composable (Modifier)->Unit={ modifier ->
+        Row(modifier.clip(RoundedCornerShape(14.dp)).clickable(
+            role=Role.Button,onClickLabel="Apri scheda "+e.name,onClick=onDetails
+        ),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(11.dp)){
+            CatalogIcon(e,installed,54)
+            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)){
+                Text(e.name,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold,maxLines=2,overflow=TextOverflow.Ellipsis)
+                Text(catalogSubtitle(e.name),style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant,maxLines=2,overflow=TextOverflow.Ellipsis)
+                if(e.commercialMode=="freemium")Text("Base gratuita",style=MaterialTheme.typography.labelSmall,color=colors.primary)
+            }
+        }
+    }
+    val control:@Composable ()->Unit={
+        val padding=PaddingValues(horizontal=14.dp,vertical=8.dp)
+        if(important){
+            Button(onClick=onAction,enabled=enabled,modifier=Modifier.defaultMinSize(minWidth=82.dp),
+                contentPadding=padding,colors=ButtonDefaults.buttonColors(containerColor=colors.primaryContainer,contentColor=colors.onPrimaryContainer)){
+                Text(label,style=MaterialTheme.typography.labelLarge,fontWeight=FontWeight.SemiBold)
+            }
+        }else{
+            FilledTonalButton(onClick=onAction,enabled=enabled,modifier=Modifier.defaultMinSize(minWidth=82.dp),
+                contentPadding=padding,colors=ButtonDefaults.filledTonalButtonColors(containerColor=colors.secondaryContainer,contentColor=colors.onSecondaryContainer)){
+                Text(label,style=MaterialTheme.typography.labelLarge,fontWeight=FontWeight.SemiBold)
+            }
+        }
+    }
+    Surface(Modifier.fillMaxWidth(),shape=RoundedCornerShape(20.dp),color=colors.surfaceContainer){
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=11.dp)){
+            val stacked=maxWidth<270.dp||LocalDensity.current.fontScale>=1.3f
+            Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                if(stacked){
+                    identity(Modifier.fillMaxWidth())
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){control()}
+                }else{
+                    Row(Modifier.fillMaxWidth().heightIn(min=56.dp),horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically){
+                        identity(Modifier.weight(1f))
+                        control()
+                    }
+                }
+                if(!paid&&state.detail.isNotBlank()){
+                    Text(state.detail,style=MaterialTheme.typography.labelSmall,color=colors.onSurfaceVariant,maxLines=2,overflow=TextOverflow.Ellipsis)
+                }
+                if(active)LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+        }
     }
 }
 
