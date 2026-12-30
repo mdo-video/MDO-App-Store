@@ -68,3 +68,79 @@ test("end-to-end sandbox: server price, session ownership, idempotent capture, r
     refunded=true;assert.equal((await request("/download?sku="+sku,"GET",cookie)).status,403);
   }finally{globalThis.fetch=old;}
 });
+
+const suite="it.mdo.booth.suite", skus=["it.mdo.booth.camera","it.mdo.booth.control","it.mdo.booth.tablet"];
+const boothNames=["Booth Camera","Booth Control","Booth Tablet"];
+const boothPrices=[1499,999,2499];
+const suitePricing={schema:1,currency:"EUR",bundles:{[suite]:{name:"Booth Suite",priceCents:4499,visible:true,members:skus}}};
+const suiteCatalog={schema:1,apps:skus.map((pkg,i)=>({...catalog.apps[0],name:boothNames[i],package:pkg,priceCents:boothPrices[i]}))};
+const suitePolicy={schema:1,apps:Object.fromEntries(boothNames.map((name,i)=>["Booth/"+name,{mode:"paid",visible:true,priceCents:boothPrices[i]}]))};
+
+test("suite is offered only with all three exact paid app identities, at a discount",()=>{
+  const bundle=products(suitePolicy,suiteCatalog,suitePricing)[0];
+  assert.equal(bundle.sku,suite);
+  assert.equal(bundle.cents,4499);
+  assert.deepEqual(bundle.members.map(a=>a.sku),skus);
+  const hidden=structuredClone(suitePolicy);hidden.apps["Booth/Booth Tablet"].visible=false;
+  assert.equal(products(hidden,suiteCatalog,suitePricing).some(a=>a.sku===suite),false);
+  assert.equal(products(suitePolicy,{schema:1,apps:suiteCatalog.apps.slice(0,2)},suitePricing).some(a=>a.sku===suite),false);
+  const wrongMember=structuredClone(suiteCatalog);wrongMember.apps[2].package="it.mdo.other";
+  assert.equal(products(suitePolicy,wrongMember,suitePricing).some(a=>a.sku===suite),false);
+  const altered=structuredClone(suitePricing);altered.bundles[suite].members[2]="it.mdo.other";
+  assert.equal(products(suitePolicy,suiteCatalog,altered).some(a=>a.sku===suite),false);
+});
+
+test("suite sandbox: one server-priced checkout, three separate entitlements, no unrelated download, no duplicate sale and refund denial",async()=>{
+  const db=database();
+  const env={DB:db,APKS:{head:async()=>{throw Error("sandbox R2 access")},get:async()=>{throw Error("sandbox R2 access")}},PAYPAL_ENV:"sandbox",PUBLIC_ORIGIN:origin,PAYPAL_MERCHANT_ID:merchant,PAYPAL_CLIENT_ID:"id",PAYPAL_CLIENT_SECRET:"secret"};
+  let reference,captured=false,refunded=false,createCount=0,captureCount=0;
+  let activePricing=structuredClone(suitePricing);
+  const old=globalThis.fetch;
+  globalThis.fetch=async (url,options={})=>{
+    if(url.endsWith("commerce-pricing.json"))return Response.json(activePricing);
+    if(url.endsWith("catalog_policy.json"))return Response.json(suitePolicy);
+    if(url.includes("github.com"))return Response.json(suiteCatalog);
+    if(url.endsWith("/v1/oauth2/token"))return Response.json({access_token:"test-access"});
+    if(url.endsWith("/v2/checkout/orders")&&options.method==="POST"){
+      createCount++;const body=JSON.parse(options.body);reference=body.purchase_units[0].reference_id;
+      assert.deepEqual(body.purchase_units[0].amount,{currency_code:"EUR",value:"44.99"});
+      assert.equal(body.purchase_units[0].description,"Booth Suite");
+      return Response.json({id:orderId,links:[{rel:"approve",href:"https://www.sandbox.paypal.com/checkoutnow?token="+orderId}]});
+    }
+    const cap={id:captureId,status:refunded?"REFUNDED":"COMPLETED",amount:{currency_code:"EUR",value:"44.99"}};
+    if(url.endsWith("/capture")){captureCount++;captured=true;return Response.json({status:"COMPLETED"});}
+    if(url.endsWith("/"+orderId))return Response.json({id:orderId,status:captured?"COMPLETED":"APPROVED",purchase_units:[{reference_id:reference,payee:{merchant_id:merchant},payments:{captures:captured?[cap]:[]}}]});
+    if(url.endsWith("/"+captureId))return Response.json(cap);
+    throw Error("Unexpected request");
+  };
+  const request=(path,method="GET",cookie="",data={})=>worker.fetch(new Request(origin+path,{method,headers:{...(cookie?{Cookie:cookie}:{}),...(method==="POST"?{"Content-Type":"application/x-www-form-urlencoded",Origin:origin}:{})},...(method==="POST"?{body:new URLSearchParams(data)}:{})}),env);
+  try{
+    let res=await request("/?sku="+suite);
+    assert.equal(res.status,200);assert.match(await res.text(),/44,99 €.*Booth Camera.*Booth Control.*Booth Tablet/);
+    const cookie=res.headers.get("set-cookie").split(";")[0];
+    for(const sku of skus)assert.equal((await request("/download?sku="+sku,"GET",cookie)).status,403);
+    res=await request("/checkout","POST",cookie,{sku:suite,cents:"1"});assert.equal(res.status,303);assert.match(res.headers.get("location"),/sandbox.paypal.com/);
+    // A changed list price does not mutate an already initiated order.
+    activePricing.bundles[suite].priceCents=4399;
+    res=await request("/?sku="+suite,"GET",cookie);assert.match(await res.text(),/Ordine già avviato: 44,99 €/);
+    await request("/checkout","POST",cookie,{sku:suite});assert.equal(createCount,1);
+    assert.equal((await request("/capture","POST",cookie,{order:orderId})).status,303);
+    assert.equal((await request("/capture","POST",cookie,{order:orderId})).status,303);assert.equal(captureCount,1);
+    res=await request("/?sku="+suite,"GET",cookie);
+    const body=await res.text();
+    for(const sku of skus){
+      assert.ok(body.includes("/download?sku="+sku));
+      assert.equal((await request("/download?sku="+sku,"GET",cookie)).status,200);
+      assert.equal((await request("/download?sku="+sku)).status,403);
+      res=await request("/checkout","POST",cookie,{sku});assert.equal(res.headers.get("location"),"/?sku="+sku);
+    }
+    assert.equal(createCount,1);
+    assert.equal((await request("/download?sku=it.mdo.other","GET",cookie)).status,403);
+    assert.equal((await request("/download?sku="+suite,"GET",cookie)).status,404);
+    // Removing the offer cannot remove entitlements from a past purchase.
+    activePricing.bundles[suite].visible=false;
+    for(const sku of skus)assert.equal((await request("/download?sku="+sku,"GET",cookie)).status,200);
+    refunded=true;
+    for(const sku of skus)assert.equal((await request("/download?sku="+sku,"GET",cookie)).status,403);
+  }finally{globalThis.fetch=old;}
+});

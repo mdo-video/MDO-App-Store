@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['screenshots/**', '**/AppGuides.kt', '.github/workflows/pages.yml', 'tools/catalog_policy.json', 'tools/commerce-config.json']
+    paths: ['screenshots/**', '**/AppGuides.kt', '.github/workflows/pages.yml', 'tools/catalog_policy.json', 'tools/commerce-config.json', 'tools/commerce-pricing.json']
   schedule:
     - cron: '17 * * * *'
 permissions:
@@ -30,6 +30,7 @@ jobs:
           BASE='https://mdo-video.github.io/MDO-App-Store/'
           apps=json.load(urllib.request.urlopen(CAT))['apps']
           policy=json.load(open('tools/catalog_policy.json'))['apps']
+          pricing=json.load(open('tools/commerce-pricing.json'))
           commerce=json.load(open('tools/commerce-config.json'))
           payment_origin=commerce.get('origin') or ''
           parsed=urllib.parse.urlsplit(payment_origin)
@@ -37,6 +38,16 @@ jobs:
           def commercial(a):
               return policy.get(a['repo']+'/'+a['name'],{}).get('mode',a.get('commercialMode','free'))
           apps=[a for a in apps if policy.get(a['repo']+'/'+a['name'],{}).get('visible',True) and commercial(a)!='private']
+          suite_sku='it.mdo.booth.suite'
+          expected={'it.mdo.booth.camera':'Booth/Booth Camera','it.mdo.booth.control':'Booth/Booth Control','it.mdo.booth.tablet':'Booth/Booth Tablet'}
+          suite=pricing.get('bundles',{}).get(suite_sku,{})
+          members=[next((a for a in apps if a['package']==sku and a['repo']+'/'+a['name']==key and commercial(a)=='paid'),None) for sku,key in expected.items()]
+          def price_cents(a):
+              return policy.get(a['repo']+'/'+a['name'],{}).get('priceCents',a.get('priceCents'))
+          def money(cents):
+              return f'{cents/100:.2f} €'.replace('.',',') if type(cents) is int and cents>0 else 'Prezzo da definire'
+          member_prices=[price_cents(a) for a in members if a]
+          suite_visible=(pricing.get('schema')==1 and pricing.get('currency')=='EUR' and suite.get('visible') is True and suite.get('name')=='Booth Suite' and suite.get('members')==list(expected) and all(members) and all(type(v) is int and v>0 for v in member_prices) and type(suite.get('priceCents')) is int and 0<suite['priceCents']<sum(member_prices))
           kt=open('app/src/main/java/it/mdovideo/store/AppGuides.kt',encoding='utf-8').read()
           S=r'"((?:[^"\\]|\\.)*)"'
           guides={}
@@ -57,6 +68,19 @@ jobs:
           os.makedirs('site',exist_ok=True)
           if os.path.isdir('screenshots'): shutil.copytree('screenshots','site/screenshots',dirs_exist_ok=True)
           rows=''
+          if suite_visible:
+              bundle_price=money(suite['priceCents'])
+              saving=money(sum(member_prices)-suite['priceCents'])
+              rows=f'<a href="Booth-Suite/"><span><strong>Booth Suite · {e(bundle_price)}</strong><br><small>Camera, Control e Tablet · Risparmi {e(saving)}</small></span></a>'
+              suite_body=f'<h1>Booth Suite</h1><p><strong>{e(bundle_price)} · acquisto unico</strong></p><p>Tutte e tre le app con un solo acquisto. Risparmi {e(saving)} rispetto ai singoli acquisti.</p><ul>'+''.join(f'<li><a href="../{urllib.parse.quote(a["name"].replace(" ","-"))}/">{e(a["name"])}</a> · {e(money(price_cents(a)))}</li>' for a in members)+'</ul>'
+              if checkout_enabled:
+                  checkout=payment_origin+'/?sku='+urllib.parse.quote(suite_sku,safe='')
+                  suite_body+=f'<a class="btn" href="{e(checkout)}">Acquista o ripristina con PayPal</a>'
+              else:
+                  suite_body+='<p>Acquisto e download protetto non ancora attivi.</p>'
+              suite_body+='<p><a href="../">Tutte le app</a></p>'
+              os.makedirs('site/Booth-Suite',exist_ok=True)
+              open('site/Booth-Suite/index.html','w',encoding='utf-8').write(page('Booth Suite','Camera, Control e Tablet con un unico acquisto','',suite_body))
           for a in apps:
               name=a['name']; slug=name.replace(' ','-'); d=f'site/{slug}'; os.makedirs(d,exist_ok=True)
               icon=''
@@ -67,14 +91,15 @@ jobs:
               body=f'<div class="head"><img src="{e(icon)}" alt=""><div><h1>{e(name)}</h1><small>MDO · v{e(a["version"])} · Android</small></div></div>'
               mode= commercial(a)
               if mode=='paid':
-                  cents=policy.get(a['repo']+'/'+a['name'],{}).get('priceCents',a.get('priceCents'))
-                  price=f'{cents/100:.2f} €'.replace('.',',') if isinstance(cents,int) and cents>0 else 'Prezzo da definire'
+                  price=money(price_cents(a))
                   body+=f'<p><strong>A pagamento · {e(price)}</strong></p>'
                   if checkout_enabled:
                       checkout=payment_origin+'/?sku='+urllib.parse.quote(a['package'],safe='')
                       body+=f'<a class="btn" href="{e(checkout)}">Acquista o ripristina con PayPal</a>'
                   else:
                       body+='<p>Acquisto e download protetto non ancora attivi.</p>'
+                  if suite_visible and a['package'] in expected:
+                      body+=f'<p><a href="../Booth-Suite/">Disponibile anche in Booth Suite · {e(bundle_price)}</a></p>'
               elif '/mdo-license-required/' not in a['url']:
                   body+=f'<a class="btn" href="{e(a["url"])}">Scarica APK</a>'
               else:
@@ -84,7 +109,8 @@ jobs:
               if steps: body+='<h2>Come funziona</h2><ol>'+''.join(f'<li><b>{e(t)}</b><br>{e(x)}</li>' for t,x in steps)+'</ol>'
               body+='<p><a href="../">Tutte le app</a></p>'
               open(d+'/index.html','w',encoding='utf-8').write(page(name,summary,icon,body))
-              rows+=f'<a href="{urllib.parse.quote(slug)}/"><img src="{e(icon)}" alt=""><span>{e(name)}<br><small>{e(summary)}</small></span></a>'
+              display_name=name+(' · '+money(price_cents(a)) if mode=='paid' else '')
+              rows+=f'<a href="{urllib.parse.quote(slug)}/"><img src="{e(icon)}" alt=""><span>{e(display_name)}<br><small>{e(summary)}</small></span></a>'
           open('site/index.html','w',encoding='utf-8').write(page('MDO App Store','Le app MDO per Android','',f'<h1>MDO App Store</h1><div class="list">{rows}</div>'))
           print(len(apps),'app,',len(guides),'guide')
           PY

@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "currency": "EUR",
+  "bundles": {
+    "it.mdo.booth.suite": {
+      "name": "Booth Suite",
+      "priceCents": 4499,
+      "visible": true,
+      "members": ["it.mdo.booth.camera", "it.mdo.booth.control", "it.mdo.booth.tablet"]
+    }
+  },
+  "subscriptions": {
+    "enabled": false,
+    "plus": {"monthlyCents": 299, "annualCents": 2499},
+    "pro": {"monthlyCents": 599, "annualCents": 4999}
+  }
+}

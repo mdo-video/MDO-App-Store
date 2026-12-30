@@ -2,17 +2,17 @@
   "apps": {
     "Booth/Booth Camera": {
       "mode": "paid",
-      "priceCents": 1500,
+      "priceCents": 1499,
       "visible": true
     },
     "Booth/Booth Control": {
       "mode": "paid",
-      "priceCents": 1500,
+      "priceCents": 999,
       "visible": true
     },
     "Booth/Booth Tablet": {
       "mode": "paid",
-      "priceCents": 1500,
+      "priceCents": 2499,
       "visible": true
     },
     "BoothDediche-Android-8/Booth Dediche Android 8": {
@@ -25,12 +25,12 @@
     },
     "Conti/Conti": {
       "mode": "paid",
-      "priceCents": 99,
+      "priceCents": 499,
       "visible": true
     },
     "Doppia/Doppia": {
       "mode": "paid",
-      "priceCents": 500,
+      "priceCents": 1499,
       "visible": true
     },
     "TorchTest/TorchTest": {

@@ -1,4 +1,8 @@
 const POLICY = "https://raw.githubusercontent.com/mdo-video/MDO-App-Store/main/tools/catalog_policy.json";
+const PRICING = "https://raw.githubusercontent.com/mdo-video/MDO-App-Store/main/tools/commerce-pricing.json";
+const SUITE_SKU = "it.mdo.booth.suite";
+// Immutable entitlement mapping: never expand old licenses by editing the catalog.
+const SUITE_MEMBERS = Object.freeze({"it.mdo.booth.camera":"Booth/Booth Camera","it.mdo.booth.control":"Booth/Booth Control","it.mdo.booth.tablet":"Booth/Booth Tablet"});
 const CATALOG = "https://github.com/mdo-video/MDO-App-Store/releases/download/catalog-v1/catalog-v2.json";
 const COOKIE = "__Host-mdo-license";
 const skuPattern = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$/;
@@ -37,21 +41,30 @@ async function fetchJSON(url,options={}){
   if(!res.ok) fail(502,"Servizio temporaneamente non disponibile.");
   return res.json();
 }
-export function products(policy,catalog){
+export function products(policy,catalog,pricing=null){
   if(policy.schema!==1 || catalog.schema!==1 || !Array.isArray(catalog.apps)) fail(502,"Catalogo non disponibile.");
   const seen=new Set(),rows=[];
   for(const a of catalog.apps){
     const rule=policy.apps?.[a.repo+"/"+a.name];
     if(rule?.mode!=="paid"||rule.visible!==true||a.commercialMode!=="paid"||!Number.isInteger(rule.priceCents)||rule.priceCents!==a.priceCents||rule.priceCents<1||rule.priceCents>1000000) continue;
-    if(!skuPattern.test(a.package)||seen.has(a.package)||!Number.isSafeInteger(a.code)||a.code<1||!Number.isSafeInteger(a.bytes)||a.bytes<1||a.bytes>500000000||!tokenPattern.test(a.sha256)) continue;
+    if(!skuPattern.test(a.package)||a.package===SUITE_SKU||seen.has(a.package)||!Number.isSafeInteger(a.code)||a.code<1||!Number.isSafeInteger(a.bytes)||a.bytes<1||a.bytes>500000000||!tokenPattern.test(a.sha256)) continue;
     seen.add(a.package);
-    rows.push({sku:a.package,name:a.name,version:a.version,cents:rule.priceCents,bytes:a.bytes,key:a.package+"/"+a.code+"-"+a.sha256+".apk"});
+    rows.push({sku:a.package,rule:a.repo+"/"+a.name,name:a.name,version:a.version,cents:rule.priceCents,bytes:a.bytes,key:a.package+"/"+a.code+"-"+a.sha256+".apk"});
+  }
+  const bundle=pricing?.bundles?.[SUITE_SKU], memberSkus=Object.keys(SUITE_MEMBERS);
+  if(pricing?.schema===1&&pricing.currency==="EUR"&&bundle?.visible===true&&
+     bundle.name==="Booth Suite"&&Number.isInteger(bundle.priceCents)&&bundle.priceCents>0&&
+     Array.isArray(bundle.members)&&bundle.members.length===memberSkus.length&&memberSkus.every(s=>bundle.members.includes(s))){
+    const members=memberSkus.map(s=>rows.find(a=>a.sku===s&&a.rule===SUITE_MEMBERS[s]));
+    if(members.every(Boolean)&&bundle.priceCents<members.reduce((acc,p)=>acc+p.cents,0)){
+      rows.unshift({sku:SUITE_SKU,name:"Booth Suite",cents:bundle.priceCents,members});
+    }
   }
   return rows;
 }
 async function inventory(){
-  const [policy,catalog]=await Promise.all([fetchJSON(POLICY,{cache:"no-store"}),fetchJSON(CATALOG,{cache:"no-store"})]);
-  return products(policy,catalog);
+  const [policy,catalog,pricing]=await Promise.all([fetchJSON(POLICY,{cache:"no-store"}),fetchJSON(CATALOG,{cache:"no-store"}),fetchJSON(PRICING,{cache:"no-store"})]);
+  return products(policy,catalog,pricing);
 }
 async function paypalToken(env,c){
   const json=await fetchJSON(c.base+"/v1/oauth2/token",{method:"POST",headers:{Authorization:"Basic "+btoa(env.PAYPAL_CLIENT_ID+":"+env.PAYPAL_CLIENT_SECRET),"Content-Type":"application/x-www-form-urlencoded"},body:"grant_type=client_credentials"});
@@ -91,6 +104,18 @@ function sameOrigin(request,c){
   if(request.headers.get("Origin")!==c.origin)fail(403,"Operazione non autorizzata.");
 }
 const getPurchase = (env,h,sku,mode)=>env.DB.prepare("SELECT * FROM purchases WHERE session_hash=? AND sku=? AND mode=?").bind(h,sku,mode).first();
+// Bundle ownership is recorded once, not as three synthetic PayPal captures.
+async function entitlementRows(env,h,sku,mode){
+  const keys=Object.hasOwn(SUITE_MEMBERS,sku)?[sku,SUITE_SKU]:[sku];
+  const rows=await Promise.all(keys.map(key=>getPurchase(env,h,key,mode)));
+  return rows.filter(r=>r?.state==="completed"&&paypalId.test(r.capture_id||""));
+}
+async function available(env,c,p){
+  if(c.mode==="sandbox")return true;
+  const files=await Promise.all((p.members||[p]).map(async a=>{const file=await env.APKS.head(a.key);return file?.size===a.bytes;}));
+  return files.every(Boolean);
+}
+const downloadLink=p=>'<p><a class="btn" href="/download?sku='+encodeURIComponent(p.sku)+'">Scarica / aggiorna '+esc(p.name)+'</a></p>';
 const byOrder = (env,h,order,mode)=>env.DB.prepare("SELECT * FROM purchases WHERE session_hash=? AND paypal_order=? AND mode=?").bind(h,order,mode).first();
 async function form(request){
   if(!request.headers.get("Content-Type")?.startsWith("application/x-www-form-urlencoded"))fail(415,"Formato non valido.");
@@ -119,11 +144,17 @@ export default {async fetch(request,env){
       const entries=[];
       for(const p of list.filter(x=>!focus||x.sku===focus)){
         const bought=await getPurchase(env,h,p.sku,c.mode);
-        const available=c.mode==="sandbox"||!!(await env.APKS.head(p.key));
-        entries.push('<article><strong>'+esc(p.name)+'</strong><p>'+esc(euro(p.cents))+' · v'+esc(p.version)+'</p>'+
-          (bought?.state==="completed"?'<a class="btn" href="/download?sku='+encodeURIComponent(p.sku)+'">Scarica / aggiorna</a>':
-           !available?'<small>Download protetto in preparazione.</small>':
-           '<form method="post" action="/checkout"><input type="hidden" name="sku" value="'+esc(p.sku)+'"><button>Acquista con PayPal</button></form>')+'</article>');
+        const members=p.members||[p];
+        const owns=await Promise.all(members.map(async a=>(await entitlementRows(env,h,a.sku,c.mode)).length>0));
+        const allOwned=owns.every(Boolean);
+        const canBuy=await available(env,c,p);
+        const details=p.members?' · '+p.members.map(a=>esc(a.name)).join(' + '):' · v'+esc(p.version);
+        const pending=bought?.state==="pending"?'<p><small>Ordine già avviato: '+esc(euro(bought.cents))+'</small></p>':'';
+        const partial=p.members&&!allOwned&&owns.some(Boolean)?'<p><small>Possiedi già una delle app incluse. Il pacchetto costa comunque '+esc(euro(p.cents))+'; non sono previsti crediti automatici.</small></p>':'';
+        entries.push('<article><strong>'+esc(p.name)+'</strong><p>'+esc(euro(p.cents))+details+'</p>'+pending+partial+
+          (allOwned?members.map(downloadLink).join(""):
+           !canBuy?'<small>Download protetto in preparazione.</small>':
+           '<form method="post" action="/checkout"><input type="hidden" name="sku" value="'+esc(p.sku)+'"><button>'+(bought?.state==="pending"?"Riprendi ordine":"Acquista con PayPal")+'</button></form>')+'</article>');
       }
       const owned=await env.DB.prepare("SELECT id FROM purchases WHERE session_hash=? AND mode=? AND state='completed' LIMIT 1").bind(h,c.mode).first();
       const recovery=owned?'<article><strong>Codice di recupero personale</strong><p>Salvalo in un luogo sicuro per reinstallare le app su un altro dispositivo. Non condividerlo.</p><code>'+esc(token)+'</code></article>':'';
@@ -133,7 +164,9 @@ export default {async fetch(request,env){
       if(!existing)fail(400,"Riapri il catalogo con i cookie attivi.");
       const f=await form(request),sku=f.get("sku");
       const p=(await inventory()).find(x=>x.sku===sku);if(!p)fail(404,"App non acquistabile.");
-      if(c.mode==="live"){const file=await env.APKS.head(p.key);if(!file||file.size!==p.bytes)fail(503,"APK protetto non ancora disponibile.");}
+      const owns=await Promise.all((p.members||[p]).map(async a=>(await entitlementRows(env,h,a.sku,c.mode)).length>0));
+      if(owns.every(Boolean))return redirect("/?sku="+encodeURIComponent(sku));
+      if(!await available(env,c,p))fail(503,"APK protetto non ancora disponibile.");
       await env.DB.prepare("INSERT OR IGNORE INTO purchases(id,session_hash,sku,mode,cents,created_at) VALUES(?,?,?,?,?,?)")
         .bind(crypto.randomUUID(),h,p.sku,c.mode,p.cents,Date.now()).run();
       const purchase=await getPurchase(env,h,p.sku,c.mode);
@@ -175,12 +208,17 @@ export default {async fetch(request,env){
     if(path==="/download"&&request.method==="GET"){
       const sku=url.searchParams.get("sku");
       if(!existing||!skuPattern.test(sku||""))fail(403,"Licenza richiesta.");
-      const purchase=await getPurchase(env,h,sku,c.mode);
-      if(purchase?.state!=="completed"||!paypalId.test(purchase.capture_id||""))fail(403,"Licenza richiesta.");
-      const capture=await pp(env,c,"/v2/payments/captures/"+purchase.capture_id);
-      if(!validCurrentCapture(capture,purchase))fail(403,"Pagamento rimborsato, in sospeso o non valido.");
+      if(sku===SUITE_SKU)fail(404,"Il pacchetto contiene tre download separati.");
+      const purchases=await entitlementRows(env,h,sku,c.mode);
+      if(!purchases.length)fail(403,"Licenza richiesta.");
+      let authorized=false;
+      for(const purchase of purchases){
+        const capture=await pp(env,c,"/v2/payments/captures/"+purchase.capture_id);
+        if(validCurrentCapture(capture,purchase)){authorized=true;break;}
+      }
+      if(!authorized)fail(403,"Pagamento rimborsato, in sospeso o non valido.");
       if(c.mode==="sandbox")return response("Licenza PayPal sandbox verificata. Nessun APK reale viene distribuito.",200,{"Content-Type":"text/plain; charset=utf-8"});
-      const p=(await inventory()).find(x=>x.sku===sku);if(!p)fail(404,"App non disponibile.");
+      const p=(await inventory()).find(x=>x.sku===sku&&!x.members);if(!p)fail(404,"App non disponibile.");
       const object=await env.APKS.get(p.key);
       if(!object||object.size!==p.bytes)fail(503,"APK protetto non ancora disponibile.");
       return response(object.body,200,{"Content-Type":"application/vnd.android.package-archive","Content-Disposition":'attachment; filename="'+sku+'.apk"',"Content-Length":String(object.size)});

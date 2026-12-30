@@ -24,6 +24,12 @@ No account credentials, payment tokens, or APKs belong in this public repository
   sales interface need production review. Capture status is checked before each download;
   no webhook-based dispute feed is implemented.
 
+## Pricing and bundles
+- Individual one-time prices are maintained in `tools/catalog_policy.json` and synchronized with the public catalog.
+- `tools/commerce-pricing.json` defines the Booth Suite offer and planned subscription prices. The suite is one EUR 44.99 order with three immutable component entitlements (Booth Camera, Booth Control and Booth Tablet). It is only offered while all components have matching visible paid catalog entries and the bundle is discounted. Existing orders retain their originally quoted price. Previous individual purchases are not credited toward a suite purchase.
+- The web storefront links the bundle from each Booth app; the Android store still shows each app separately and opens its official storefront page.
+- The Plus/Pro monthly and annual rates are planning configuration only; subscriptions are disabled. App-level feature entitlements, PayPal recurring billing, webhook processing, cancellation and renewal remain to be implemented.
+
 ## Test
 `node --test commerce/tests/worker.test.mjs` (Node 22+ with node:sqlite).
 These are isolated mocks, not a live PayPal transaction.
