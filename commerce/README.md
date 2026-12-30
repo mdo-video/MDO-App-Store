@@ -62,3 +62,28 @@ One-time setup in the owner's Cloudflare and PayPal Developer accounts:
    releases until the replacement update/distribution paths work. A private CDN alone cannot
    revoke prior APK copies; Booth app-side licensing is a separate planned change.
 5. Provide purchase terms, privacy, refund and tax information before enabling sales.
+
+## Automated paid APK staging
+The workflow **Stage verified paid APKs** starts with a dry run on changes to its
+source. It obtains the paid APK metadata from the verified catalog, matches it
+to a stable release by artifact name, digest and size, verifies the Android
+package/version/signing certificate again, and never uses the placeholder
+download link in the public catalog. It works with the current public release
+sources; a separate private-source migration is still required before public
+paid APKs can be withdrawn.
+
+To authorize uploads, configure only a bucket-scoped R2 Object Read & Write
+credential for the private EU bucket `mdo-paid-apks-live` as Actions secrets
+`MDO_R2_ACCESS_KEY_ID` and `MDO_R2_SECRET_ACCESS_KEY`, together with
+`MDO_R2_ACCOUNT_ID`. Never use an account-wide admin key. Run the workflow
+manually with `apply=true` after the dry run has passed. Newly staged objects
+are read back and hashed; existing immutable keys are never overwritten.
+The 8 GB bucket ceiling prevents unbounded growth, but this is not a guarantee
+of zero Cloudflare charges. The workflow never deletes objects.
+
+After a successful upload, set the repository variable
+`MDO_R2_AUTOMATION_ENABLED=true` to stage missing APKs after successful
+catalog publication. The workflow never enables checkout, modifies PayPal
+credentials, or makes the bucket public. Keep live payments disabled until
+merchant verification, end-to-end sandbox testing and launch requirements
+are complete.

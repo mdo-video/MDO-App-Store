@@ -1,0 +1,67 @@
+name: Stage verified paid APKs
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: Upload verified APKs to private EU R2 (false = test only)
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - 'commerce/tools/stage_paid_catalog.py'
+      - 'commerce/tests/test_stage_paid_catalog.py'
+      - '.github/workflows/stage-paid-apks.yml'
+  workflow_run:
+    workflows: ['Aggiorna catalogo MDO']
+    types: [completed]
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: mdo-paid-apk-stage
+  cancel-in-progress: false
+jobs:
+  stage:
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && vars.MDO_R2_AUTOMATION_ENABLED == 'true'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test fail-closed staging logic
+        run: python -m unittest discover -s commerce/tests -p test_stage_paid_catalog.py
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools build-tools;36.0.0'
+      - name: Read current verified catalog
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/paid-catalog"
+          gh release download catalog-v1 --repo mdo-video/MDO-App-Store --pattern catalog-v2.json --dir "$RUNNER_TEMP/paid-catalog"
+      - name: Verify APKs without uploading
+        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.apply)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          export AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt" APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          python commerce/tools/stage_paid_catalog.py --catalog "$RUNNER_TEMP/paid-catalog/catalog-v2.json"
+      - name: Install R2 S3 client
+        if: github.event_name == 'workflow_run' || (github.event_name == 'workflow_dispatch' && inputs.apply)
+        run: python -m pip install --disable-pip-version-check boto3==1.40.45
+      - name: Upload missing verified files to private EU R2
+        if: github.event_name == 'workflow_run' || (github.event_name == 'workflow_dispatch' && inputs.apply)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MDO_R2_ACCOUNT_ID: ${{ secrets.MDO_R2_ACCOUNT_ID }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.MDO_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.MDO_R2_SECRET_ACCESS_KEY }}
+        run: |
+          export AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt" APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          python commerce/tools/stage_paid_catalog.py --apply --catalog "$RUNNER_TEMP/paid-catalog/catalog-v2.json"
