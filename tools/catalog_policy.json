@@ -52,6 +52,15 @@
       "priceCents": 599,
       "visible": true
     },
+    "MDO-Skip/MDO Skip": {
+      "mode": "paid",
+      "priceCents": 499,
+      "visible": true
+    },
+    "Magazzino-Marco-App/Magazzino Marco": {
+      "mode": "private",
+      "visible": true
+    },
     "MotionCues/MotionCues": {
       "mode": "paid",
       "priceCents": 99,
@@ -75,6 +84,11 @@
     "TorchTest/TorchTest": {
       "mode": "free",
       "visible": false
+    },
+    "Trading/Trading": {
+      "mode": "paid",
+      "priceCents": 299,
+      "visible": true
     }
   },
   "schema": 1
