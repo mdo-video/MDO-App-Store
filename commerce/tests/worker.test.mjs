@@ -50,9 +50,13 @@ test("end-to-end sandbox: server price, session ownership, idempotent capture, r
   const request=(path,method="GET",cookie="",data={},originHeader=origin)=>worker.fetch(new Request(origin+path,{method,headers:{...(cookie?{Cookie:cookie}:{}),...(method==="POST"?{"Content-Type":"application/x-www-form-urlencoded",Origin:originHeader}:{})},...(method==="POST"?{body:new URLSearchParams(data)}:{})}),env);
   try{
     let res=await request("/");assert.equal(res.status,200);
+    assert.equal(res.headers.get("referrer-policy"),"same-origin");
+    assert.match(res.headers.get("content-security-policy"),/form-action 'self' https:\/\/www\.sandbox\.paypal\.com https:\/\/www\.paypal\.com;/);
     const cookie=res.headers.get("set-cookie").split(";")[0];assert.ok(cookie.startsWith(ua));
     assert.equal((await request("/download?sku="+sku,"GET",cookie)).status,403);
     assert.equal((await request("/checkout","POST",cookie,{sku},"https://attacker.example")).status,403);
+    assert.equal((await request("/checkout","POST",cookie,{sku},"null")).status,403);
+    assert.equal(createCount,0);
     res=await request("/checkout","POST",cookie,{sku,cents:"1"});assert.equal(res.status,303);assert.match(res.headers.get("location"),/sandbox.paypal.com/);
     await request("/checkout","POST",cookie,{sku});assert.equal(createCount,1);
     assert.equal((await request("/return?token="+orderId)).status,403);

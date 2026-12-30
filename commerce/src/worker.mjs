@@ -6,8 +6,9 @@ const tokenPattern = /^[a-f0-9]{64}$/;
 const paypalId = /^[A-Za-z0-9_-]{1,64}$/;
 const secureHeaders = {
   "Cache-Control":"no-store", "X-Content-Type-Options":"nosniff",
-  "Referrer-Policy":"no-referrer", "X-Frame-Options":"DENY",
-  "Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+  // Same-origin form POSTs must keep their Origin header; cross-site referrers stay suppressed.
+  "Referrer-Policy":"same-origin", "X-Frame-Options":"DENY",
+  "Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https://www.sandbox.paypal.com https://www.paypal.com; base-uri 'none'; frame-ancestors 'none'",
   "Permissions-Policy":"camera=(), microphone=(), geolocation=()"
 };
 class HttpError extends Error { constructor(status, message){ super(message); this.status=status; } }
