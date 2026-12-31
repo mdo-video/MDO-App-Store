@@ -1,0 +1,26 @@
+name: Transfer original Conti and Trading signing keys (one time)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mdo-signing-transfer
+  cancel-in-progress: false
+jobs:
+  transfer:
+    if: github.ref == 'refs/heads/main' && github.repository == 'mdo-video/MDO-App-Store'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check Android build tools
+        run: |
+          test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner" || sdkmanager "build-tools;35.0.0"
+      - name: Verify originals and transfer encrypted signing credentials
+        env:
+          SOURCE_TOKEN: ${{ secrets.MDO_APK_SOURCE_TOKEN }}
+          SECRETS_TOKEN: ${{ secrets.MDO_SIGNING_TRANSFER_TEMP }}
+          RECOVERY_KEY: ${{ secrets.MDO_STORE_RECOVERY_PRIVATE }}
+        run: bash commerce/tools/transfer-signers.sh
