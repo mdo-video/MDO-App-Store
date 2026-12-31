@@ -1,0 +1,34 @@
+name: MDO private APK migration
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Verify archives, archive CI artifacts, or remove verified public duplicates"
+        type: choice
+        required: true
+        default: verify
+        options:
+          - verify
+          - remove-public-releases
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: mdo-private-apk-migration
+  cancel-in-progress: false
+jobs:
+  migration:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 .github/mdo-migration/test_migration.py
+      - name: Verify and perform selected migration
+        env:
+          SOURCE_TOKEN: ${{ github.token }}
+          ARCHIVE_TOKEN: ${{ secrets.MDO_APK_SOURCE_TOKEN }}
+          MIGRATION_MODE: ${{ inputs.mode }}
+        run: python3 .github/mdo-migration/migration.py --mode "$MIGRATION_MODE"

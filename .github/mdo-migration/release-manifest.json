@@ -1,0 +1,518 @@
+{
+  "source": "MDO-App-Store",
+  "target": "MDO-AI-Releases",
+  "entries": [
+    {
+      "id": 886125553,
+      "tag": "v1.0.7",
+      "archive_tag": "v1.0.7",
+      "name": "MDO-AI.apk",
+      "size": 43533229,
+      "digest": "sha256:f01c952bbf8afff2aaa071b8c61942d2cd4ab89d0c8c92680639a4a35537dac1"
+    },
+    {
+      "id": 886137332,
+      "tag": "v1.0.8",
+      "archive_tag": "v1.0.8",
+      "name": "MDO-AI.apk",
+      "size": 43533229,
+      "digest": "sha256:085bf7dbcebc97979df1279500ec2f7d60c4e1a1dd65a63f5a885cd0c1ac8428"
+    },
+    {
+      "id": 886168774,
+      "tag": "v1.0.9",
+      "archive_tag": "v1.0.9",
+      "name": "MDO-AI.apk",
+      "size": 43533229,
+      "digest": "sha256:8daa14a07a043cc06d48f6887080ac781ce90f62749bc625641b1d501bd6f0d6"
+    },
+    {
+      "id": 886186551,
+      "tag": "v1.0.10",
+      "archive_tag": "v1.0.10",
+      "name": "MDO-AI.apk",
+      "size": 43533229,
+      "digest": "sha256:88b1f4aa924bf94bf486b1c0912993d86f3bae9873b2b54657ba083393a6fa83"
+    },
+    {
+      "id": 886203969,
+      "tag": "v1.0.12",
+      "archive_tag": "v1.0.12",
+      "name": "MDO-AI.apk",
+      "size": 43533225,
+      "digest": "sha256:1fedd4b2733e7137acff6249493e72a91dfad9ea465ead998c8b0a7eab026d48"
+    },
+    {
+      "id": 886217554,
+      "tag": "v1.0.13",
+      "archive_tag": "v1.0.13",
+      "name": "MDO-AI.apk",
+      "size": 43533225,
+      "digest": "sha256:18a3b9886e2bd9914a16f96b160d17ab6f54a53df0a13f395337563dbd849286"
+    },
+    {
+      "id": 886236432,
+      "tag": "v1.0.14",
+      "archive_tag": "v1.0.14",
+      "name": "MDO-AI.apk",
+      "size": 43533225,
+      "digest": "sha256:dcbd4a0281ea7041eb44f490f1e7cf19c5f05253b3181fa35b3336b8c2ff3763"
+    },
+    {
+      "id": 886338443,
+      "tag": "v1.0.15",
+      "archive_tag": "v1.0.15",
+      "name": "MDO-AI.apk",
+      "size": 43566025,
+      "digest": "sha256:f42df41953851c40c07d5eb42846dccc3790aa17a59cdeb8081f979974cc9a3c"
+    },
+    {
+      "id": 886349840,
+      "tag": "v1.0.16",
+      "archive_tag": "v1.0.16",
+      "name": "MDO-AI.apk",
+      "size": 43566025,
+      "digest": "sha256:020e5ea5096755bb8b49d014610815f3bedfd8f5ad9554fc403fbb88573c38aa"
+    },
+    {
+      "id": 886359416,
+      "tag": "v1.0.17",
+      "archive_tag": "v1.0.17",
+      "name": "MDO-AI.apk",
+      "size": 43566029,
+      "digest": "sha256:d7cc69b6449f01014c276fa0f80392292c676e60f5c98ae1d1b64c35fc59b1f3"
+    },
+    {
+      "id": 886383572,
+      "tag": "v1.0.18",
+      "archive_tag": "v1.0.18",
+      "name": "MDO-AI.apk",
+      "size": 43582409,
+      "digest": "sha256:d0cb028c5ca6e9409536974dae0d6de5edcc10cb08da9ee9ee530eb807e1b6b5"
+    },
+    {
+      "id": 886395229,
+      "tag": "v1.0.19",
+      "archive_tag": "v1.0.19",
+      "name": "MDO-AI.apk",
+      "size": 43582409,
+      "digest": "sha256:31f27affaf8e3848eda2379890590bc34cfd0bd40266de7da0360dfc12b56971"
+    },
+    {
+      "id": 886440531,
+      "tag": "v1.0.20",
+      "archive_tag": "v1.0.20",
+      "name": "MDO-AI.apk",
+      "size": 43582409,
+      "digest": "sha256:7f3ab6812c3e7d86309e65e9e3b1082e9d047bd929a3867665107c96e02e2eba"
+    },
+    {
+      "id": 886455631,
+      "tag": "v1.0.21",
+      "archive_tag": "v1.0.21",
+      "name": "MDO-AI.apk",
+      "size": 43582409,
+      "digest": "sha256:e24d6ffe54fd781f2d8863556df0556038620c2d6ca2fd03a4320f6219c312d5"
+    },
+    {
+      "id": 887824882,
+      "tag": "v1.0.22",
+      "archive_tag": "v1.0.22",
+      "name": "MDO-AI.apk",
+      "size": 43582409,
+      "digest": "sha256:4aa9c9b31d4684296a91d4af0f5e8c6c431eb1888d13ae1cd2da299f5a2af0eb"
+    },
+    {
+      "id": 887842593,
+      "tag": "v1.0.23",
+      "archive_tag": "v1.0.23",
+      "name": "MDO-AI.apk",
+      "size": 43582437,
+      "digest": "sha256:26790e137e5ab1b892c90832495b0c14c9a81954b2427ae85f988d86ed44d22f"
+    },
+    {
+      "id": 887865319,
+      "tag": "v1.0.25",
+      "archive_tag": "v1.0.25",
+      "name": "MDO-AI.apk",
+      "size": 43582437,
+      "digest": "sha256:e96df0f513b9fe9eab3fc95511698a838dc2f0552313cbd7a474d974ed8182df"
+    },
+    {
+      "id": 891144184,
+      "tag": "v1.0.26",
+      "archive_tag": "v1.0.26",
+      "name": "MDO-AI.apk",
+      "size": 43582461,
+      "digest": "sha256:e742beef8ed8b5670788fb0b5e43417d8faf338aa0c03c7c814118bd22e3a365"
+    },
+    {
+      "id": 891296061,
+      "tag": "v1.0.28",
+      "archive_tag": "v1.0.28",
+      "name": "MDO-AI.apk",
+      "size": 43582461,
+      "digest": "sha256:a144fd953316a4973b4bd55e58aa08aff42ce0c7e8c9a3881f102fb340f74741"
+    },
+    {
+      "id": 895050540,
+      "tag": "v1.0.29",
+      "archive_tag": "v1.0.29",
+      "name": "MDO-AI.apk",
+      "size": 43582461,
+      "digest": "sha256:692c67b848297cd9e44bb865fa28be5ac3f41a5af83f7d603e5b93b6fc535266"
+    },
+    {
+      "id": 895195946,
+      "tag": "v1.0.30",
+      "archive_tag": "v1.0.30",
+      "name": "MDO-AI.apk",
+      "size": 43582461,
+      "digest": "sha256:322d7fa8723f3f8ebe81a3d31176ff2413bae4ffa4aedcde80fbaa988de5c2ed"
+    },
+    {
+      "id": 895296693,
+      "tag": "v1.0.31",
+      "archive_tag": "v1.0.31",
+      "name": "MDO-AI.apk",
+      "size": 43582461,
+      "digest": "sha256:e4283af7e9c3d55de9bd10993cd42d6f4e5ec3ec620992e189a202ce93472448"
+    },
+    {
+      "id": 900195203,
+      "tag": "v1.0.32",
+      "archive_tag": "v1.0.32",
+      "name": "MDO-AI.apk",
+      "size": 43582461,
+      "digest": "sha256:da8b8287f531a3fdefb83876bd4b0e57f12cdf463240aa1887ba51925cc7d4e1"
+    },
+    {
+      "id": 900243988,
+      "tag": "v1.0.33",
+      "archive_tag": "v1.0.33",
+      "name": "MDO-AI.apk",
+      "size": 43582461,
+      "digest": "sha256:1474fadf59b4076ec5c758b7fb4e747cc9322eaaaba6eea0ff3573ce9f7f7553"
+    },
+    {
+      "id": 901232714,
+      "tag": "trading-signed-v1.0.3-a1a9f0fce590",
+      "archive_tag": "legacy-store-trading-signed-v1.0.3-a1a9f0fce590",
+      "name": "Trading.apk",
+      "size": 44408772,
+      "digest": "sha256:065828425d0ef1251d5f874f4a3cdda56fef55aa75d1d591c87f6729437cd534"
+    },
+    {
+      "id": 908441287,
+      "tag": "v1.0.34",
+      "archive_tag": "v1.0.34",
+      "name": "MDO-AI.apk",
+      "size": 43582461,
+      "digest": "sha256:99c6d98addd06ebf2c0cdec9c02c7186c9017373995a383101b895f018b4e82d"
+    },
+    {
+      "id": 930741245,
+      "tag": "v1.0.35",
+      "archive_tag": "v1.0.35",
+      "name": "MDO-AI.apk",
+      "size": 43582461,
+      "digest": "sha256:e18905f1827287f64b4570c55785972b877d63cc73a7186518404fe3e2aa4df0"
+    },
+    {
+      "id": 930844525,
+      "tag": "v1.0.36",
+      "archive_tag": "v1.0.36",
+      "name": "MDO-AI.apk",
+      "size": 43582461,
+      "digest": "sha256:d490b8da74cf08d839758dfb9dfe32f5a37be58f81615d4995466d0ee515bf1e"
+    },
+    {
+      "id": 930982872,
+      "tag": "v1.0.37",
+      "archive_tag": "v1.0.37",
+      "name": "MDO-AI.apk",
+      "size": 43582461,
+      "digest": "sha256:c5b1b8344eeefbc8a95f9b56770b44a3d403d8de01a1a96ee1a05ecdcc55fb38"
+    },
+    {
+      "id": 931059115,
+      "tag": "v1.0.38",
+      "archive_tag": "v1.0.38",
+      "name": "MDO-AI.apk",
+      "size": 43582461,
+      "digest": "sha256:8ef4e80f0cb031ad8c13a40d4e538bd02b178a2d10f4b754c5391a26e3466a94"
+    },
+    {
+      "id": 943697360,
+      "tag": "v1.0.40",
+      "archive_tag": "v1.0.40",
+      "name": "MDO-AI.apk",
+      "size": 43582461,
+      "digest": "sha256:d4a224f52b92cd40c6ef6dd6a77ef3f8e27d79f5afa1bf90e0e73d1644d6a8a6"
+    },
+    {
+      "id": 943719411,
+      "tag": "v1.0.41",
+      "archive_tag": "v1.0.41",
+      "name": "MDO-AI.apk",
+      "size": 43582461,
+      "digest": "sha256:48a124e8c9d04374c841eb4f1774e3030dfd689212f9e5207e72ccd6bbbe6377"
+    },
+    {
+      "id": 945072563,
+      "tag": "v1.0.42",
+      "archive_tag": "v1.0.42",
+      "name": "MDO-AI.apk",
+      "size": 51281920,
+      "digest": "sha256:86881921aa36586ac50fa8fe954c162584084cb06d66d07db468de396091de2d"
+    },
+    {
+      "id": 945154203,
+      "tag": "v1.0.44",
+      "archive_tag": "v1.0.44",
+      "name": "MDO-AI.apk",
+      "size": 53528684,
+      "digest": "sha256:31dd57df24f5d12d9b313b44828b8b58c52a64b2006dd11b121aca0d971e5a87"
+    },
+    {
+      "id": 945202465,
+      "tag": "v1.0.45",
+      "archive_tag": "v1.0.45",
+      "name": "MDO-AI.apk",
+      "size": 53699735,
+      "digest": "sha256:158b6777163b7443aa43e3ed1a692343999dd108b82460e44e5afa02d0e7dc70"
+    },
+    {
+      "id": 945804482,
+      "tag": "v1.0.46",
+      "archive_tag": "v1.0.46",
+      "name": "MDO-AI.apk",
+      "size": 53700011,
+      "digest": "sha256:4d3e10231eaa84cd73dd0e5cbbd9d1cc63ad5609e149b81efb98126c622c598e"
+    },
+    {
+      "id": 949551975,
+      "tag": "v1.0.48",
+      "archive_tag": "v1.0.48",
+      "name": "MDO-AI.apk",
+      "size": 53700011,
+      "digest": "sha256:641bacf71a6223092536045f777e9400e7d93c08f6e0a90e766d60c2d27cd983"
+    },
+    {
+      "id": 949651696,
+      "tag": "v1.0.49",
+      "archive_tag": "v1.0.49",
+      "name": "MDO-AI.apk",
+      "size": 53700011,
+      "digest": "sha256:c870da2f38af0ec54001642d4f64b231d9532736186b9f9b21ed169f49feed98"
+    },
+    {
+      "id": 951708568,
+      "tag": "v1.0.50",
+      "archive_tag": "v1.0.50",
+      "name": "MDO-AI.apk",
+      "size": 53700011,
+      "digest": "sha256:a82960dbe26aba5e3c950733acfb864ad1b7e6e7854ac464147eba2c5e21041f"
+    },
+    {
+      "id": 951798070,
+      "tag": "v1.0.51",
+      "archive_tag": "v1.0.51",
+      "name": "MDO-AI.apk",
+      "size": 53732811,
+      "digest": "sha256:9c2de6d3894292cc35b7c50c3a0d915faefeecfbd64e818009940c55f43e79bc"
+    },
+    {
+      "id": 952622538,
+      "tag": "v1.0.52",
+      "archive_tag": "v1.0.52",
+      "name": "MDO-AI.apk",
+      "size": 53798351,
+      "digest": "sha256:875ec14bd143b244a431841f9c6dfb3c341d2aafe2bb06476fc6b2a10c1fd55b"
+    },
+    {
+      "id": 952638654,
+      "tag": "v1.0.53",
+      "archive_tag": "v1.0.53",
+      "name": "MDO-AI.apk",
+      "size": 53798391,
+      "digest": "sha256:ffe76c37f9e409941c1c3a4950b1271f15523b86b52c4a61a82537915118dfbb"
+    },
+    {
+      "id": 952677371,
+      "tag": "v1.0.54",
+      "archive_tag": "v1.0.54",
+      "name": "MDO-AI.apk",
+      "size": 53798387,
+      "digest": "sha256:a8b761f55b7a52cfc391e5c61f07574268c09eecedd30d06a2779149b6726722"
+    },
+    {
+      "id": 952780073,
+      "tag": "v1.0.55",
+      "archive_tag": "v1.0.55",
+      "name": "MDO-AI.apk",
+      "size": 53814771,
+      "digest": "sha256:7afe4601c6f5954d4fb68cb13738b6981b3b93cb77673b1547d1669325ad317e"
+    },
+    {
+      "id": 952857141,
+      "tag": "v1.0.56",
+      "archive_tag": "v1.0.56",
+      "name": "MDO-AI.apk",
+      "size": 53831155,
+      "digest": "sha256:a5d1cc1501a530f08bf100276df70f32a2dfcce60c483eccebf3d2fc0a9b140e"
+    },
+    {
+      "id": 952960198,
+      "tag": "v1.0.57",
+      "archive_tag": "v1.0.57",
+      "name": "MDO-AI.apk",
+      "size": 53831155,
+      "digest": "sha256:d6f7c194b17e97f764139cd27ab1cd4eb0d7b8985e1e34174a1c4fa965875c29"
+    },
+    {
+      "id": 953077301,
+      "tag": "v1.0.58",
+      "archive_tag": "v1.0.58",
+      "name": "MDO-AI.apk",
+      "size": 53847539,
+      "digest": "sha256:90da05cffb2e5d09d3b3a1bdd041094a8b95d43e77b85c1218c43d9df57a2256"
+    },
+    {
+      "id": 954423637,
+      "tag": "v1.0.59",
+      "archive_tag": "v1.0.59",
+      "name": "MDO-AI.apk",
+      "size": 53851095,
+      "digest": "sha256:9c7a858e6f28941b4f888ed6099d9f8550b84c476ac133a84466ed287e42743b"
+    },
+    {
+      "id": 954466984,
+      "tag": "trading-signed-v1.0.4-efc4dad13ddf",
+      "archive_tag": "legacy-store-trading-signed-v1.0.4-efc4dad13ddf",
+      "name": "Trading.apk",
+      "size": 44408884,
+      "digest": "sha256:95dfa2768b5b545a96b261e768d6468ad10bcd4298f58af9c9fd5d27c80d881c"
+    },
+    {
+      "id": 954847003,
+      "tag": "v1.0.60",
+      "archive_tag": "v1.0.60",
+      "name": "MDO-AI.apk",
+      "size": 53851095,
+      "digest": "sha256:b9bfab0b524f147d2c05e883f33f07177a2dd1295a6c69d55a6795b2d70d549b"
+    },
+    {
+      "id": 954897873,
+      "tag": "v1.0.61",
+      "archive_tag": "v1.0.61",
+      "name": "MDO-AI.apk",
+      "size": 53851095,
+      "digest": "sha256:3b3a7e2966d15ab270e13ac3b3da3c7f19c598ee0748fd01e5bc6dda30274df8"
+    },
+    {
+      "id": 956847590,
+      "tag": "v1.0.62",
+      "archive_tag": "v1.0.62",
+      "name": "MDO-AI.apk",
+      "size": 53851099,
+      "digest": "sha256:6182ec6ab245dbb5fb65c37d752881d844be7b601d290cf8bf250078fc019f76"
+    },
+    {
+      "id": 957091208,
+      "tag": "v1.0.63",
+      "archive_tag": "v1.0.63",
+      "name": "MDO-AI.apk",
+      "size": 53851095,
+      "digest": "sha256:21ff6633fdac68098709ea58c6cd2b450197965072819cf354e56fc82c87aef6"
+    },
+    {
+      "id": 959281927,
+      "tag": "v1.0.64",
+      "archive_tag": "v1.0.64",
+      "name": "MDO-AI.apk",
+      "size": 53851095,
+      "digest": "sha256:0511fde4b181feced0a202895a2e30771d03457db3cab8fba72089684f915815"
+    },
+    {
+      "id": 959945139,
+      "tag": "v1.0.65",
+      "archive_tag": "v1.0.65",
+      "name": "MDO-AI.apk",
+      "size": 53851095,
+      "digest": "sha256:897bfa33ea7e0fef593de41e364f4098238b6a180b784b0b4467f1373f3bffdf"
+    },
+    {
+      "id": 960035219,
+      "tag": "conti-signed-v1.0.3-d84f30e740f9",
+      "archive_tag": "legacy-store-conti-signed-v1.0.3-d84f30e740f9",
+      "name": "Conti.apk",
+      "size": 54169,
+      "digest": "sha256:4da4282ddb33f8b8914ebef862ef72b10685e8ddf89c86c0bda680670df04274"
+    },
+    {
+      "id": 960039088,
+      "tag": "v1.0.66",
+      "archive_tag": "v1.0.66",
+      "name": "MDO-AI.apk",
+      "size": 53851095,
+      "digest": "sha256:a1de548c03596d29c67938897a54f6509e333b09e5933dfef032aa577a2cb283"
+    },
+    {
+      "id": 960332098,
+      "tag": "conti-signed-v1.0.9-4022a61d86b0",
+      "archive_tag": "legacy-store-conti-signed-v1.0.9-4022a61d86b0",
+      "name": "Conti.apk",
+      "size": 50073,
+      "digest": "sha256:145a646b82fe6e95a98abc9cf586aacc1e134e4e4c30c14001584beed7d41e7a"
+    },
+    {
+      "id": 964823684,
+      "tag": "conti-signed-v1.0.10-d6527e0022d9",
+      "archive_tag": "legacy-store-conti-signed-v1.0.10-d6527e0022d9",
+      "name": "Conti.apk",
+      "size": 50073,
+      "digest": "sha256:b3ed5d4fad8916f6ec640292e32cb9b856f4ed16bb76038770a79ac0af0c58cd"
+    },
+    {
+      "id": 965336727,
+      "tag": "v1.0.71",
+      "archive_tag": "v1.0.71",
+      "name": "MDO-AI.apk",
+      "size": 53851095,
+      "digest": "sha256:e2e6f378beaddff88be2b8e7abebf5c57e4819d56e4525be473676103b8c75c3"
+    },
+    {
+      "id": 967734857,
+      "tag": "v1.0.72",
+      "archive_tag": "v1.0.72",
+      "name": "MDO-AI.apk",
+      "size": 53851095,
+      "digest": "sha256:38fd9203423cb04746410c30ac7fc571b4bbc913ccecdc77fccc5b5bb73b592b"
+    },
+    {
+      "id": 967763752,
+      "tag": "v1.0.74",
+      "archive_tag": "v1.0.74",
+      "name": "MDO-AI.apk",
+      "size": 53851095,
+      "digest": "sha256:9afaab36531e9c6b8ba4a3892d9f25bdc47049d0c7e97b2c6b5ab12778ec03e5"
+    },
+    {
+      "id": 971548210,
+      "tag": "v1.0.75",
+      "archive_tag": "v1.0.75",
+      "name": "MDO-AI.apk",
+      "size": 53851099,
+      "digest": "sha256:9082f97f530c7f77feea4aa66d38bc3383036e8e2b3cad4f9784e3c56745ca86"
+    },
+    {
+      "id": 972276049,
+      "tag": "v1.0.76",
+      "archive_tag": "v1.0.76",
+      "name": "MDO-AI.apk",
+      "size": 53851095,
+      "digest": "sha256:a52343b5bb4e1b83bae219f28c042900de3e3435afb5b708076fed3c69c09d12"
+    }
+  ]
+}
