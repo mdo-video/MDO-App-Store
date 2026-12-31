@@ -1,5 +1,5 @@
 # MDO Commerce · PayPal
-Server-side checkout for the Android MDO Store. **Not enabled in production** by this commit.
+Server-side checkout for the Android MDO Store. The production Worker is deployed, but **real payments remain disabled** until owner-approved launch.
 The existing Store continues to browse paid products, with installation locked.
 No account credentials, payment tokens, or APKs belong in this public repository.
 
@@ -68,9 +68,7 @@ The workflow **Stage verified paid APKs** starts with a dry run on changes to it
 source. It obtains the paid APK metadata from the verified catalog, matches it
 to a stable release by artifact name, digest and size, verifies the Android
 package/version/signing certificate again, and never uses the placeholder
-download link in the public catalog. It works with the current public release
-sources; a separate private-source migration is still required before public
-paid APKs can be withdrawn.
+download link in the public catalog. The production catalog now reads paid APKs from explicitly mapped private sources.
 
 To authorize uploads, configure only a bucket-scoped R2 Object Read & Write
 credential for the private EU bucket `mdo-paid-apks-live` as Actions secrets
@@ -88,7 +86,7 @@ credentials, or makes the bucket public. Keep live payments disabled until
 merchant verification, end-to-end sandbox testing and launch requirements
 are complete.
 
-## Private-source migration (preparation; deliberately off)
+## Private-source migration (enabled as of 2026-12-31)
 
 The production launch needs an inventory of historical public paid APK links,
 not just a private copy of the current APKs. Do not remove any release asset
@@ -104,7 +102,7 @@ client, public source and workflow logs. Both catalog and R2 staging refuse
 an unconfirmed public source in private mode. In the absence of the opt-in,
 existing catalog and staging behavior is unchanged.
 
-Suggested migration sequence:
+Migration sequence (retain this checklist for future paid apps):
 1. Archive the historical paid APKs, confirm retention and private access.
    Paid-only repos can become private if the owner agrees; Rifornimento and
    the mixed MDO App Store keep their public Pages / free Store distribution.
@@ -132,3 +130,31 @@ GitHub metadata, verifies the destination's uploaded digest, and never modifies
 the source releases. The MDO AI archive also preserves historical Conti and
 Trading duplicates previously present in public Store releases, under distinct
 legacy tags. Free Store, Accantona and Jarvis APKs are not touched.
+
+
+## Operational status — 2026-12-31
+
+- The private release sources and paid R2 staging pipeline are enabled. All 14
+  currently visible paid apps have been staged and read-back verified. Historical
+  paid releases have been retained in private archives; free Store releases and
+  public sites remain available.
+- The independent Conti and Trading release jobs have their original app-specific
+  signing secrets. Their temporary signing-transfer credential was revoked and
+  removed; the one-time transfer job is disabled. Never replace an existing
+  app's signer or release an APK when the original key is missing.
+- The scoped GitHub reader and the two private APK publisher tokens expire on
+  2027-03-31. Renew them with the same restricted permissions before expiration;
+  do not broaden them or put credentials in the client or public source.
+- The catalog is generated on a ten-minute schedule (GitHub may delay scheduled
+  runs); staging follows successful publication. Purchase availability is checked
+  against the protected APK object before creating an order.
+- The production Worker is configured for live PayPal but the live payment gate
+  and Store checkout link remain off. Six commerce tests exercise simulated
+  payment, license, recovery, refund and bundle behavior; these do not constitute
+  a captured real payment.
+- Before activating: owner must approve finalized seller/customer information,
+  purchase conditions, privacy, refund/withdrawal handling, and receipt/contract
+  confirmation; verify checkout and delivery end-to-end. Enable the Worker and
+  catalog checkout link only after that launch review. Subscriptions remain off.
+- Private distribution does not prevent redistribution of previously downloaded
+  APKs; app-side entitlement enforcement is a separate project.
