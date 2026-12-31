@@ -1,12 +1,7 @@
 # Launcher-only updates follow the same immutable-build and original-certificate checks.
 name: Trading central signing
 on:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/trading-signer.yml']
   workflow_dispatch:
-  schedule:
-    - cron: '*/10 * * * *'
 permissions:
   contents: read
 concurrency:
@@ -14,6 +9,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   discover:
+    # Retired after paid-source migration; never publish signing handoffs publicly.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     outputs:
       needed: ${{ steps.request.outputs.needed }}
