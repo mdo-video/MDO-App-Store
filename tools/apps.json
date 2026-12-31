@@ -165,5 +165,12 @@
     },
     "package": "it.mdovideo.conti",
     "signer": "d6c3beeb0a7b1a66b1499d9fcde05b8efadf6f9a01e2f9ecec54e82f758925bb"
+  },
+  {
+    "repo": "MDO-Usage",
+    "name": "MDO Usage",
+    "assets": {
+      "MDO-Usage.apk": "MDO Usage"
+    }
   }
 ]

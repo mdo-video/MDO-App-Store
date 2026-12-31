@@ -47,6 +47,10 @@
       "priceCents": 99,
       "visible": true
     },
+    "Magazzino-Marco-App/Magazzino Marco": {
+      "mode": "private",
+      "visible": true
+    },
     "MDO-App-Store/MDO AI": {
       "mode": "paid",
       "priceCents": 599,
@@ -57,8 +61,8 @@
       "priceCents": 499,
       "visible": true
     },
-    "Magazzino-Marco-App/Magazzino Marco": {
-      "mode": "private",
+    "MDO-Usage/MDO Usage": {
+      "mode": "free",
       "visible": true
     },
     "MotionCues/MotionCues": {
