@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 python3 tools/test_catalog_policy.py
+python3 tools/test_paid_release_sources.py
 export AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
 export APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT

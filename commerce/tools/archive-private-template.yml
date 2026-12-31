@@ -1,0 +1,39 @@
+# Install only in the two private archive repositories.
+# Copy commerce/tools/archive_public_paid_apks.py to archive_public_paid_apks.py.
+name: Archive historical paid APKs
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: Copy verified APKs to this private repo (false = inventory only)
+        type: boolean
+        default: false
+permissions:
+  contents: write
+concurrency:
+  group: archive-historical-paid
+  cancel-in-progress: false
+jobs:
+  archive:
+    if: github.repository == 'mdo-video/MDO-AI-Releases' || github.repository == 'mdo-video/Rifornimento-Releases'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Inventory or copy historical paid APKs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APPLY: ${{ inputs.apply }}
+        run: |
+          set -euo pipefail
+          target="${GITHUB_REPOSITORY#*/}"
+          if [[ "$APPLY" == "true" ]]; then
+            python archive_public_paid_apks.py --target "$target" --apply
+          else
+            python archive_public_paid_apks.py --target "$target"
+          fi

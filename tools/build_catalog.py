@@ -1,7 +1,8 @@
-"""Build catalog from stable public GitHub releases with verified APK metadata."""
+"""Build catalog from verified public or explicitly private GitHub APK releases."""
 import hashlib,json,os,re,subprocess,tempfile,pathlib,urllib.request,datetime,sys
 import base64,io,zipfile,struct,html
 from catalog_policy import load_policy, publishable, spec_labels, key, public_entry
+from paid_release_sources import grouped_specs, github, assert_private, download_asset
 from PIL import Image
 import cairosvg
 from importlib.machinery import SourceFileLoader
@@ -140,16 +141,18 @@ def commercial_fields(repo,name):
 cache={(x['repo'],x['url'],x['sha256']):x for x in old}
 apps=[]
 AAPT=os.environ['AAPT']; SIGN=os.environ['APKSIGNER']
-for spec in specs:
+sources=[group for spec in specs for group in grouped_specs(spec,rules)]
+for spec,source,private in sources:
     repo=spec['repo']; fresh=[]
     if not any(publishable(rules,repo,label) for label in spec_labels(spec)):
         continue
     try:
+        if private: assert_private(source)
         if spec.get('tagPrefix'):
-            releases=json.loads(subprocess.check_output(['gh','api',f'repos/mdo-video/{repo}/releases?per_page=100'],text=True))
+            releases=json.loads(github('api',f'repos/mdo-video/{source}/releases?per_page=100',private=private))
             release=max((r for r in releases if not r['draft'] and not r['prerelease'] and r['tag_name'].startswith(spec['tagPrefix']) and any(a['name'] in spec['assets'] for a in r['assets'])),key=lambda r:r['published_at'])
         else:
-            release=json.loads(subprocess.check_output(['gh','api',f'repos/mdo-video/{repo}/releases/latest'],text=True,stderr=subprocess.DEVNULL))
+            release=json.loads(github('api',f'repos/mdo-video/{source}/releases/latest',private=private))
         assert not release['draft'] and not release['prerelease']
         # Actual release publication time, not the catalog rebuild date.
         published_at=release.get('published_at')
@@ -159,15 +162,22 @@ for spec in specs:
             if not label and spec.get('pattern') and re.fullmatch(spec['pattern'],name):label=spec['name']
             if not label or not publishable(rules,repo,label):continue
             digest=asset.get('digest') or ''; sha=digest.removeprefix('sha256:'); url=asset['browser_download_url']; size=asset['size']
-            assert re.fullmatch('[a-f0-9]{64}',sha) and 0<size<=500_000_000 and url.startswith(f'https://github.com/mdo-video/{repo}/releases/download/') and url.endswith('.apk')
+            assert re.fullmatch('[a-f0-9]{64}',sha) and 0<size<=500_000_000 and url.startswith(f'https://github.com/mdo-video/{source}/releases/download/') and url.endswith('.apk')
             if (repo,url,sha) in cache and valid_icon(cache[(repo,url,sha)].get('icon','')):
                 cached=cache[(repo,url,sha)]
                 fresh.append(dict(cached,publishedAt=published_ms,catalogAddedAt=cached.get('catalogAddedAt',0),**commercial_fields(repo,label)));continue
             with tempfile.TemporaryDirectory() as td:
                 file=pathlib.Path(td)/'app.apk'; h=hashlib.sha256();n=0
-                with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'MDO-App-Store'}),timeout=45) as src,file.open('wb') as dst:
-                    while chunk:=src.read(1024*1024):
-                        n+=len(chunk);assert n<=size;h.update(chunk);dst.write(chunk)
+                if private:
+                    download_asset(source, release['tag_name'], name, td, private=True)
+                    file=pathlib.Path(td)/name
+                    with file.open('rb') as src:
+                        while chunk:=src.read(1024*1024):
+                            n+=len(chunk);assert n<=size;h.update(chunk)
+                else:
+                    with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'MDO-App-Store'}),timeout=45) as src,file.open('wb') as dst:
+                        while chunk:=src.read(1024*1024):
+                            n+=len(chunk);assert n<=size;h.update(chunk);dst.write(chunk)
                 assert n==size and h.hexdigest()==sha
                 badge=subprocess.check_output([AAPT,'dump','badging',str(file)],text=True)
                 m=re.search(r"package: name='([^']+)' versionCode='(\d+)' versionName='([^']*)'",badge); assert m
@@ -201,12 +211,21 @@ for spec in specs:
                     icon=prior['icon'];method=prior.get('icon_method','apk-original')
                 assert valid_icon(icon),f'{name}: Android non ha restituito una icona valida'
                 print(f'{label}: icona Android originale verificata')
-                fresh.append(dict(name=label,repo=repo,package=pkg,code=code,version=version,target=int(target.group(1)),min=int(minimum.group(1)),bytes=size,sha256=sha,signer=signers[0].lower(),url=url,notes=(release.get('body') or '')[:3000],icon=icon,icon_method=method,publishedAt=published_ms,catalogAddedAt=prior.get('catalogAddedAt',0) if prior else int(datetime.datetime.now(datetime.timezone.utc).timestamp()*1000),**commercial_fields(repo,label)))
+                # Copying an identical release into a private repo is not an app update.
+                original_time=prior.get('publishedAt',published_ms) if private and prior and prior['sha256']==sha else published_ms
+                notes=prior.get('notes','') if private and prior and prior['sha256']==sha else (release.get('body') or '')[:3000]
+                fresh.append(dict(name=label,repo=repo,package=pkg,code=code,version=version,target=int(target.group(1)),min=int(minimum.group(1)),bytes=size,sha256=sha,signer=signers[0].lower(),url=url,notes=notes,icon=icon,icon_method=method,publishedAt=original_time,catalogAddedAt=prior.get('catalogAddedAt',0) if prior else int(datetime.datetime.now(datetime.timezone.utc).timestamp()*1000),**commercial_fields(repo,label)))
         if not fresh:raise RuntimeError('nessun APK compatibile')
+        if private:
+            expected={key(repo,label) for label in spec_labels(spec) if publishable(rules,repo,label)}
+            assert expected.issubset({key(repo,a['name']) for a in fresh}), 'Private APK source incomplete'
         apps.extend(fresh)
     except Exception as e:
         print(f'::warning::{repo}: {str(e)[:200]}')
-        previous=[x for x in old if x['repo']==repo]
+        if private:
+            raise RuntimeError(f'{source}: private source not verified; publication blocked') from e
+        labels={key(repo,label) for label in spec_labels(spec)}
+        previous=[x for x in old if x['repo']==repo and key(repo,x['name']) in labels]
         # Never silently replace a previously published app with an empty icon.
         if previous and any(not valid_icon(x.get('icon','')) for x in previous):
             raise RuntimeError(f'{repo}: impossibile recuperare tutte le icone originali; pubblicazione bloccata') from e

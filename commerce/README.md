@@ -87,3 +87,48 @@ catalog publication. The workflow never enables checkout, modifies PayPal
 credentials, or makes the bucket public. Keep live payments disabled until
 merchant verification, end-to-end sandbox testing and launch requirements
 are complete.
+
+## Private-source migration (preparation; deliberately off)
+
+The production launch needs an inventory of historical public paid APK links,
+not just a private copy of the current APKs. Do not remove any release asset
+until the protected replacement is verified; do not make public Pages or the
+free Store unavailable.
+
+The opt-in `MDO_PRIVATE_APK_SOURCES_ENABLED=true` switches paid source reads
+to the explicit map in `tools/paid_release_sources.py`. The catalog's logical
+repository, package, signing checks and R2 immutable object keys are unchanged.
+The read-only fine-grained GitHub credential `MDO_APK_SOURCE_TOKEN` must be
+scoped to the mapped private repos only (Contents: read). Keep it out of the
+client, public source and workflow logs. Both catalog and R2 staging refuse
+an unconfirmed public source in private mode. In the absence of the opt-in,
+existing catalog and staging behavior is unchanged.
+
+Suggested migration sequence:
+1. Archive the historical paid APKs, confirm retention and private access.
+   Paid-only repos can become private if the owner agrees; Rifornimento and
+   the mixed MDO App Store keep their public Pages / free Store distribution.
+2. Create private release sources for Rifornimento and MDO AI, move their
+   release-publishing paths, and verify exact original package/version/digest
+   and signer. Never publish the paid MDO AI APK in the public Store release.
+3. Configure the scoped read-only credential; verify private repositories and
+   the authenticated catalog build plus staging. The existing public release
+   catalog must remain available, with locked URL placeholders for paid apps.
+4. Only after owner authorization and verified backups, close historical public
+   APK downloads and verify unauthenticated access fails. Confirm all future
+   release workflows publish paid binaries exclusively to protected sources.
+5. Keep `LIVE_PAYMENTS_ENABLED=false` through migration and end-to-end testing.
+   Enable live sales only after launch review, terms and license/download checks.
+
+The reader change does not itself migrate assets, edit repository visibility,
+create credentials, or enable sales.
+
+For the two mixed public repositories, use `tools/archive_public_paid_apks.py`
+and `tools/archive-private-template.yml` in the corresponding **private**
+archive repositories. Their built-in GitHub Actions token writes only to that
+repository; no separate archival credential is needed. The script inventories
+or copies historical assets, verifies source download SHA-256 and length against
+GitHub metadata, verifies the destination's uploaded digest, and never modifies
+the source releases. The MDO AI archive also preserves historical Conti and
+Trading duplicates previously present in public Store releases, under distinct
+legacy tags. Free Store, Accantona and Jarvis APKs are not touched.

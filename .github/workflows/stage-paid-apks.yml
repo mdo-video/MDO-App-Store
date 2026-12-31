@@ -11,6 +11,8 @@ on:
     paths:
       - 'commerce/tools/stage_paid_catalog.py'
       - 'commerce/tests/test_stage_paid_catalog.py'
+      - 'tools/paid_release_sources.py'
+      - 'tools/test_paid_release_sources.py'
       - '.github/workflows/stage-paid-apks.yml'
   workflow_run:
     workflows: ['Aggiorna catalogo MDO']
@@ -35,7 +37,9 @@ jobs:
         with:
           python-version: '3.12'
       - name: Test fail-closed staging logic
-        run: python -m unittest discover -s commerce/tests -p test_stage_paid_catalog.py
+        run: |
+          python -m unittest discover -s commerce/tests -p test_stage_paid_catalog.py
+          python tools/test_paid_release_sources.py
       - uses: android-actions/setup-android@v4
         with:
           packages: 'platform-tools build-tools;36.0.0'
@@ -49,6 +53,8 @@ jobs:
         if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.apply)
         env:
           GH_TOKEN: ${{ github.token }}
+          MDO_PRIVATE_APK_SOURCES_ENABLED: ${{ vars.MDO_PRIVATE_APK_SOURCES_ENABLED }}
+          MDO_APK_SOURCE_TOKEN: ${{ secrets.MDO_APK_SOURCE_TOKEN }}
         run: |
           export AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt" APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
           python commerce/tools/stage_paid_catalog.py --catalog "$RUNNER_TEMP/paid-catalog/catalog-v2.json"
@@ -59,6 +65,8 @@ jobs:
         if: github.event_name == 'workflow_run' || (github.event_name == 'workflow_dispatch' && inputs.apply)
         env:
           GH_TOKEN: ${{ github.token }}
+          MDO_PRIVATE_APK_SOURCES_ENABLED: ${{ vars.MDO_PRIVATE_APK_SOURCES_ENABLED }}
+          MDO_APK_SOURCE_TOKEN: ${{ secrets.MDO_APK_SOURCE_TOKEN }}
           MDO_R2_ACCOUNT_ID: ${{ secrets.MDO_R2_ACCOUNT_ID }}
           AWS_ACCESS_KEY_ID: ${{ secrets.MDO_R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.MDO_R2_SECRET_ACCESS_KEY }}

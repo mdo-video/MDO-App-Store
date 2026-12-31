@@ -41,6 +41,8 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         env:
           GH_TOKEN: ${{ github.token }}
+          MDO_PRIVATE_APK_SOURCES_ENABLED: ${{ vars.MDO_PRIVATE_APK_SOURCES_ENABLED }}
+          MDO_APK_SOURCE_TOKEN: ${{ secrets.MDO_APK_SOURCE_TOKEN }}
         with:
           api-level: 35
           arch: x86_64
