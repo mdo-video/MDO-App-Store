@@ -122,3 +122,13 @@ Suggested migration sequence:
 
 The reader change does not itself migrate assets, edit repository visibility,
 create credentials, or enable sales.
+
+For the two mixed public repositories, use `tools/archive_public_paid_apks.py`
+and `tools/archive-private-template.yml` in the corresponding **private**
+archive repositories. Their built-in GitHub Actions token writes only to that
+repository; no separate archival credential is needed. The script inventories
+or copies historical assets, verifies source download SHA-256 and length against
+GitHub metadata, verifies the destination's uploaded digest, and never modifies
+the source releases. The MDO AI archive also preserves historical Conti and
+Trading duplicates previously present in public Store releases, under distinct
+legacy tags. Free Store, Accantona and Jarvis APKs are not touched.

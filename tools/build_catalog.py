@@ -211,7 +211,10 @@ for spec,source,private in sources:
                     icon=prior['icon'];method=prior.get('icon_method','apk-original')
                 assert valid_icon(icon),f'{name}: Android non ha restituito una icona valida'
                 print(f'{label}: icona Android originale verificata')
-                fresh.append(dict(name=label,repo=repo,package=pkg,code=code,version=version,target=int(target.group(1)),min=int(minimum.group(1)),bytes=size,sha256=sha,signer=signers[0].lower(),url=url,notes=(release.get('body') or '')[:3000],icon=icon,icon_method=method,publishedAt=published_ms,catalogAddedAt=prior.get('catalogAddedAt',0) if prior else int(datetime.datetime.now(datetime.timezone.utc).timestamp()*1000),**commercial_fields(repo,label)))
+                # Copying an identical release into a private repo is not an app update.
+                original_time=prior.get('publishedAt',published_ms) if private and prior and prior['sha256']==sha else published_ms
+                notes=prior.get('notes','') if private and prior and prior['sha256']==sha else (release.get('body') or '')[:3000]
+                fresh.append(dict(name=label,repo=repo,package=pkg,code=code,version=version,target=int(target.group(1)),min=int(minimum.group(1)),bytes=size,sha256=sha,signer=signers[0].lower(),url=url,notes=notes,icon=icon,icon_method=method,publishedAt=original_time,catalogAddedAt=prior.get('catalogAddedAt',0) if prior else int(datetime.datetime.now(datetime.timezone.utc).timestamp()*1000),**commercial_fields(repo,label)))
         if not fresh:raise RuntimeError('nessun APK compatibile')
         if private:
             expected={key(repo,label) for label in spec_labels(spec) if publishable(rules,repo,label)}
