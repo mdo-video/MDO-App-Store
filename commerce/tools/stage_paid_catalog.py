@@ -11,6 +11,10 @@ import pathlib
 import re
 import subprocess
 import tempfile
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "tools"))
+from paid_release_sources import source_for, github, assert_private
 
 OWNER = "mdo-video"
 STORE = "MDO-App-Store"
@@ -26,8 +30,6 @@ def require(ok, message):
         raise ValueError(message)
 
 
-def gh(*args):
-    return subprocess.check_output(["gh", *args], text=True)
 
 
 def entries(policy, catalog, specs):
@@ -158,21 +160,25 @@ def main():
     rows = entries(load(root / "tools/catalog_policy.json"), load(args.catalog), load(root / "tools/apps.json"))
     client = r2_client() if args.apply else None
     releases = {}
+    checked_sources = set()
     verified, skipped = 0, 0
     stored_bytes = None
     with tempfile.TemporaryDirectory() as temp:
         for a, spec in rows:
+            source, private = source_for(a["repo"], a["name"], True)
+            if private and source not in checked_sources:
+                assert_private(source)
+                checked_sources.add(source)
             if client and existing_object(client, a):
                 print("Verified existing object:", a["name"], a["version"], flush=True)
                 skipped += 1
                 continue
-            repo = a["repo"]
-            if repo not in releases:
-                pages = json.loads(gh("api", "--paginate", "--slurp", f"repos/{OWNER}/{repo}/releases?per_page=100"))
-                releases[repo] = [r for page in pages for r in page]
-            tag, filename = locate_asset(a, spec, releases[repo])
+            if source not in releases:
+                pages = json.loads(github("api", "--paginate", "--slurp", f"repos/{OWNER}/{source}/releases?per_page=100", private=private))
+                releases[source] = [r for page in pages for r in page]
+            tag, filename = locate_asset(a, spec, releases[source])
             with tempfile.TemporaryDirectory(dir=temp) as td:
-                gh("release", "download", tag, "--repo", f"{OWNER}/{repo}", "--pattern", filename, "--dir", td)
+                github("release", "download", tag, "--repo", f"{OWNER}/{source}", "--pattern", filename, "--dir", td, private=private)
                 path = pathlib.Path(td) / filename
                 verify_apk(path, a, os.environ["AAPT"], os.environ["APKSIGNER"])
                 if client:
