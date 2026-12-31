@@ -58,6 +58,8 @@ jobs:
           java -jar "$RUNNER_TEMP/chat-checks.jar"
       - name: Verifica APK ufficiale Shizuku
         run: python3 tests/verify_shizuku.py
+      - name: Verify private publishing policy
+        run: python3 tools/test_publish_private_apk.py
       - name: Compila e firma
         id: build
         env:
@@ -142,9 +144,17 @@ jobs:
           set -euo pipefail
           TAG="v1.0.$GITHUB_RUN_NUMBER"
           if [ "$BOOTSTRAP" = true ]; then
-            gh release create "$TAG" MDO-App-Store.apk MDO-AI.apk "$RUNNER_TEMP/recovery/signing-recovery.p12" "$RUNNER_TEMP/recovery/signing-password.enc" --draft --target "$GITHUB_SHA" --title "MDO App Store 1.0.$GITHUB_RUN_NUMBER" --notes "Prima release firmata. Catalogo MDO e aggiornamenti centralizzati. I due file recovery sono backup cifrati: non installarli."
+            gh release create "$TAG" MDO-App-Store.apk "$RUNNER_TEMP/recovery/signing-recovery.p12" "$RUNNER_TEMP/recovery/signing-password.enc" --draft --target "$GITHUB_SHA" --title "MDO App Store 1.0.$GITHUB_RUN_NUMBER" --notes "Prima release firmata. Catalogo MDO e aggiornamenti centralizzati. I due file recovery sono backup cifrati: non installarli."
             gh release edit "$TAG" --draft=false --latest
           else
-            gh release create "$TAG" MDO-App-Store.apk MDO-AI.apk --latest --target "$GITHUB_SHA" --title "MDO App Store 1.0.$GITHUB_RUN_NUMBER" --notes "MDO Store: amministrazione separata dal pubblico. Nessun pannello o API amministrativa nell'APK; gestione del catalogo via MDO Store Manager su GitHub Actions. Gli aggiornamenti e le installazioni esistenti restano invariati."
+            gh release create "$TAG" MDO-App-Store.apk --latest --target "$GITHUB_SHA" --title "MDO App Store 1.0.$GITHUB_RUN_NUMBER" --notes "MDO Store: amministrazione separata dal pubblico. Nessun pannello o API amministrativa nell'APK; gestione del catalogo via MDO Store Manager su GitHub Actions. Gli aggiornamenti e le installazioni esistenti restano invariati."
           fi
 
+
+      - name: Pubblica MDO AI esclusivamente nel repository privato
+        if: steps.build.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.MDO_AI_ARCHIVE_WRITE }}
+        run: |
+          set -euo pipefail
+          python3 tools/publish_private_apk.py --tag "v1.0.$GITHUB_RUN_NUMBER" --apk MDO-AI.apk
