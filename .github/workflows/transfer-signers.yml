@@ -8,7 +8,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   transfer:
-    if: github.ref == 'refs/heads/main' && github.repository == 'mdo-video/MDO-App-Store'
+    if: false # One-time transfer completed; temporary access revoked.
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
