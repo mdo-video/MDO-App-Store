@@ -11,7 +11,7 @@ permissions:
   contents: read
 concurrency:
   group: usage-central-signing
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 jobs:
   discover:
     runs-on: ubuntu-latest
@@ -44,6 +44,7 @@ jobs:
           [[ "$VERSION" =~ ^[1-9][0-9]*$ ]]
           TAG="usage-signed-v1.0.$VERSION-${SHA:0:12}"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
           if gh release view "v1.0.$VERSION" --repo mdo-video/MDO-Usage >/dev/null 2>&1 || gh release view "$TAG" --repo mdo-video/MDO-App-Store >/dev/null 2>&1; then
             echo "Already published or signed"
             exit 0
@@ -162,12 +163,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.discover.outputs.version }}
+          SOURCE_SHA: ${{ needs.discover.outputs.sha }}
         run: |
           set -euo pipefail
           [[ "$VERSION" =~ ^[1-9][0-9]*$ ]]
           # Signing alone is insufficient: wait for the public APK and manifest.
           READY=false
           for i in {1..60}; do
+            if [ -n "$SOURCE_SHA" ] && [ "$(gh api repos/mdo-video/MDO-Usage/branches/main --jq .commit.sha)" != "$SOURCE_SHA" ]; then echo "Superseded Usage revision; stop catalog wait."; exit 0; fi
             if gh api "repos/mdo-video/MDO-Usage/releases/tags/v1.0.$VERSION" 2>/dev/null | jq -e '.draft == false and .prerelease == false and any(.assets[]; .name == "MDO-Usage.apk") and any(.assets[]; .name == "mdo-update.json")' >/dev/null; then READY=true; break; fi
             sleep 20
           done
