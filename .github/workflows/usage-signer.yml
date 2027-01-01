@@ -90,8 +90,9 @@ jobs:
           test -f app/build/outputs/apk/release/app-release-unsigned.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: usage-unsigned
+          name: ${{ needs.discover.outputs.tag }}-unsigned
           path: app/build/outputs/apk/release/app-release-unsigned.apk
+          overwrite: true
           if-no-files-found: error
           retention-days: 1
   sign:
@@ -110,7 +111,7 @@ jobs:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
       - uses: actions/download-artifact@v4
         with:
-          name: usage-unsigned
+          name: ${{ needs.discover.outputs.tag }}-unsigned
       - name: Sign on isolated runner and verify original certificate
         env:
           GH_TOKEN: ${{ github.token }}
