@@ -1,12 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {DatabaseSync} from "node:sqlite";
+import {createHash} from "node:crypto";
+import {loadPolicy} from "../src/checkout-disclosures.mjs";
 import {readFileSync} from "node:fs";
 import worker,{products,validCapture,validCurrentCapture} from "../src/worker.mjs";
 const sku="it.mdo.booth.camera", orderId="ORDER-1", captureId="CAPTURE-1", merchant="MERCHANT1";
 const policy={schema:1,apps:{"Booth/Booth Camera":{mode:"paid",visible:true,priceCents:1500}}};
 const catalog={schema:1,apps:[{repo:"Booth",name:"Booth Camera",package:sku,commercialMode:"paid",priceCents:1500,code:70,version:"70",bytes:3,sha256:"a".repeat(64),url:"https://github.com/mdo-video/Booth/releases/download/mdo-license-required/unavailable.apk"}]};
 const origin="https://commerce.example.test", ua="__Host-mdo-license=";
+const digest=createHash("sha256").update(JSON.stringify(loadPolicy({},"sandbox"))).digest("hex");
+const assent=(quote)=>({quote:String(quote),policy:digest,accept:"1",immediate:"1"});
 test("catalog requires agreement with current paid policy and correct price",()=>{
   assert.equal(products(policy,catalog)[0].cents,1500);
   assert.equal(products(policy,{...catalog,apps:[{...catalog.apps[0],priceCents:1}]}).length,0);
@@ -36,12 +40,16 @@ test("live mode fails closed even when secrets and bindings are configured",asyn
         assert.equal(response.status,503);assert.match(await response.text(),/Vendite non ancora attive/);
       }
     }
+    for(const variables of [{LIVE_PAYMENTS_ENABLED:"true"},{LIVE_PAYMENTS_ENABLED:"true",CONTRACT_CONFIRMATION_READY:"true",CHECKOUT_POLICY_JSON:'{"schema":1,"ownerReviewed":false}'}]){
+      const response=await worker.fetch(new Request(origin+"/"),{...env,...variables});
+      assert.equal(response.status,503);assert.match(await response.text(),/Informazioni di vendita non ancora configurate/);
+    }
     assert.equal(calls,0);
   } finally {globalThis.fetch=old;}
 });
 function database(){
   const db=new DatabaseSync(":memory:");db.exec(readFileSync(new URL("../schema.sql",import.meta.url),"utf8"));
-  return {prepare(sql){const stmt=db.prepare(sql);return {bind(...args){return {first:async()=>stmt.get(...args),run:async()=>stmt.run(...args)}}}}};
+  return {db,prepare(sql){const stmt=db.prepare(sql);return {bind(...args){return {first:async()=>stmt.get(...args),run:async()=>stmt.run(...args),all:async()=>({results:stmt.all(...args)})}}}}};
 }
 test("end-to-end sandbox: server price, session ownership, idempotent capture, recovery and refund",async()=>{
   const db=database();
@@ -73,12 +81,29 @@ test("end-to-end sandbox: server price, session ownership, idempotent capture, r
     assert.equal((await request("/checkout","POST",cookie,{sku},"https://attacker.example")).status,403);
     assert.equal((await request("/checkout","POST",cookie,{sku},"null")).status,403);
     assert.equal(createCount,0);
-    res=await request("/checkout","POST",cookie,{sku,cents:"1"});assert.equal(res.status,303);assert.match(res.headers.get("location"),/sandbox.paypal.com/);
-    await request("/checkout","POST",cookie,{sku});assert.equal(createCount,1);
+    for(const fields of [{},{...assent(1500),immediate:"0"},{...assent(1)},{...assent(1500),policy:"wrong"}]){
+      const rejected=await request("/checkout","POST",cookie,{sku,...fields});
+      assert.ok([400,409].includes(rejected.status));
+    }
+    assert.equal(createCount,0);
+    res=await request("/checkout","POST",cookie,{sku,cents:"1",...assent(1500)});assert.equal(res.status,303);assert.match(res.headers.get("location"),/sandbox.paypal.com/);
+    assert.equal((await request("/checkout","POST",cookie,{sku,...assent(1500)})).status,303);assert.equal(createCount,1);
     assert.equal((await request("/return?token="+orderId)).status,403);
     assert.equal((await request("/return?token="+orderId,"GET",cookie)).status,200);
     assert.equal((await request("/capture","POST",cookie,{order:orderId})).status,303);
     assert.equal((await request("/capture","POST",cookie,{order:orderId})).status,303);assert.equal(captureCount,1);
+    res=await request("/?sku="+sku,"GET",cookie);
+    const purchaseId=db.db.prepare("SELECT id FROM purchases WHERE sku=?").get(sku).id;
+    const receipt="/purchase-contract?id="+purchaseId;
+    assert.ok((await res.text()).includes(receipt));
+    assert.equal((await request(receipt)).status,403);
+    assert.equal((await request(receipt,"GET",ua+"0".repeat(64))).status,404);
+    res=await request(receipt,"GET",cookie);
+    assert.equal(res.status,200);assert.match(res.headers.get("content-disposition"),/attachment/);
+    const receiptBody=await res.text();
+    assert.match(receiptBody,/15\.00 EUR/);assert.match(receiptBody,/sandbox-1/);
+    assert.match(receiptBody,/Consenso registrato/);assert.match(receiptBody,/SIMULAZIONE/);
+    assert.ok(!receiptBody.includes(cookie.slice(ua.length)));
     res=await request("/download?sku="+sku,"GET",cookie);assert.equal(res.status,200);assert.match(await res.text(),/Nessun APK reale/);
     res=await request("/recover","POST","",{key:cookie.slice(ua.length)});assert.equal(res.status,303);assert.match(res.headers.get("set-cookie"),new RegExp(cookie));
     refunded=true;assert.equal((await request("/download?sku="+sku,"GET",cookie)).status,403);
@@ -135,11 +160,11 @@ test("suite sandbox: one server-priced checkout, three separate entitlements, no
     assert.equal(res.status,200);assert.match(await res.text(),/44,99 €.*Booth Camera.*Booth Control.*Booth Tablet/);
     const cookie=res.headers.get("set-cookie").split(";")[0];
     for(const sku of skus)assert.equal((await request("/download?sku="+sku,"GET",cookie)).status,403);
-    res=await request("/checkout","POST",cookie,{sku:suite,cents:"1"});assert.equal(res.status,303);assert.match(res.headers.get("location"),/sandbox.paypal.com/);
+    res=await request("/checkout","POST",cookie,{sku:suite,cents:"1",...assent(4499)});assert.equal(res.status,303);assert.match(res.headers.get("location"),/sandbox.paypal.com/);
     // A changed list price does not mutate an already initiated order.
     activePricing.bundles[suite].priceCents=4399;
     res=await request("/?sku="+suite,"GET",cookie);assert.match(await res.text(),/Ordine già avviato: 44,99 €/);
-    await request("/checkout","POST",cookie,{sku:suite});assert.equal(createCount,1);
+    assert.equal((await request("/checkout","POST",cookie,{sku:suite,...assent(4499)})).status,303);assert.equal(createCount,1);
     assert.equal((await request("/capture","POST",cookie,{order:orderId})).status,303);
     assert.equal((await request("/capture","POST",cookie,{order:orderId})).status,303);assert.equal(captureCount,1);
     res=await request("/?sku="+suite,"GET",cookie);
@@ -160,3 +185,4 @@ test("suite sandbox: one server-priced checkout, three separate entitlements, no
     for(const sku of skus)assert.equal((await request("/download?sku="+sku,"GET",cookie)).status,403);
   }finally{globalThis.fetch=old;}
 });
+
