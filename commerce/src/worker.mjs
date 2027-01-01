@@ -1,3 +1,4 @@
+import {receiptConfig,prepareReceipt,receiptRow,receiptStatus,sendReceipt,sendDueReceipts} from "./receipt-email.mjs";
 import {loadPolicy,contractSnapshot,readSnapshot,formatContract,termsAcceptanceText,immediateDeliveryText} from "./checkout-disclosures.mjs";
 const POLICY = "https://raw.githubusercontent.com/mdo-video/MDO-App-Store/main/tools/catalog_policy.json";
 const PRICING = "https://raw.githubusercontent.com/mdo-video/MDO-App-Store/main/tools/commerce-pricing.json";
@@ -35,6 +36,7 @@ function config(env){
   if(origin!==env.PUBLIC_ORIGIN) fail(503,"Configurazione non valida.");
   const legal=loadPolicy(env,env.PAYPAL_ENV);
   if(!legal)fail(503,"Informazioni di vendita non ancora configurate.");
+  if(env.PAYPAL_ENV==="live"&&!receiptConfig(env))fail(503,"Conferma email non ancora configurata.");
   return {mode:env.PAYPAL_ENV,origin,legal,base:env.PAYPAL_ENV==="live"?"https://api-m.paypal.com":"https://api-m.sandbox.paypal.com"};
 }
 const response = (body,status=200,headers={})=>new Response(body,{status,headers:{...secureHeaders,...headers}});
@@ -94,6 +96,10 @@ export function validCapture(order,purchase,merchant){
 export function validCurrentCapture(capture,purchase){
   return capture?.id===purchase.capture_id&&capture.status==="COMPLETED"&&capture.amount?.currency_code==="EUR"&&capture.amount.value===centsText(purchase.cents);
 }
+function validApprovedOrder(order,purchase,merchant){
+  const u=order?.purchase_units;
+  return order?.status==="APPROVED"&&order.id===purchase.paypal_order&&Array.isArray(u)&&u.length===1&&u[0].reference_id===purchase.id&&u[0].payee?.merchant_id===merchant&&u[0].amount?.currency_code==="EUR"&&u[0].amount.value===centsText(purchase.cents);
+}
 function approvalLink(order,mode){
   const link=order.links?.find(l=>["approve","payer-action"].includes(l.rel))?.href;
   if(!link||!paypalId.test(order.id))fail(502,"Risposta PayPal non valida.");
@@ -141,7 +147,28 @@ async function form(request){
   const body=await request.text();if(body.length>2048)fail(413,"Richiesta troppo grande.");
   return new URLSearchParams(body);
 }
-export default {async fetch(request,env){
+async function completePurchase(env,purchase,capture){
+  await env.DB.prepare("UPDATE purchases SET state='completed',capture_id=?,completed_at=? WHERE id=? AND state='pending'")
+    .bind(capture,Date.now(),purchase.id).run();
+}
+async function reconcileReceipts(env,now=Date.now()){
+  // Read-only PayPal reconciliation after a client interruption. Never initiate capture here.
+  if(!receiptConfig(env)||env.PAYPAL_ENV!=="live"||!env.PAYPAL_CLIENT_ID||!env.PAYPAL_CLIENT_SECRET||!env.PAYPAL_MERCHANT_ID)return;
+  const {results}=await env.DB.prepare("SELECT p.* FROM purchases p JOIN receipt_outbox r ON p.id=r.purchase_id WHERE p.mode='live' AND p.state='pending' AND p.paypal_order IS NOT NULL AND r.state='awaiting_payment' AND r.next_attempt_at<=? AND r.created_at>=? ORDER BY r.next_attempt_at LIMIT 4").bind(now,now-7*86400000).all();
+  for(const purchase of results){
+    await env.DB.prepare("UPDATE receipt_outbox SET next_attempt_at=? WHERE purchase_id=? AND state='awaiting_payment'").bind(now+1800000,purchase.id).run();
+    try{
+      const order=await pp(env,{base:"https://api-m.paypal.com"},"/v2/checkout/orders/"+purchase.paypal_order);
+      const capture=validCapture(order,purchase,env.PAYPAL_MERCHANT_ID);
+      const contract=await getContract(env,purchase.id),snapshot=readSnapshot(contract);
+      if(capture&&snapshot&&snapshot.cents===purchase.cents&&contract.immediate_delivery===1)await completePurchase(env,purchase,capture);
+    }catch{ /* no PII or provider response logging; retry on the next due interval */ }
+  }
+}
+export default {async scheduled(event,env,ctx){
+  if(env.PAYPAL_ENV!=="live"||!receiptConfig(env))return;
+  ctx.waitUntil((async()=>{await reconcileReceipts(env);await sendDueReceipts(env);})());
+},async fetch(request,env,ctx){
   let mode=env.PAYPAL_ENV;
   try {
     const c=config(env),url=new URL(request.url);
@@ -189,7 +216,8 @@ export default {async fetch(request,env){
       const owned=await env.DB.prepare("SELECT id FROM purchases WHERE session_hash=? AND mode=? AND state='completed' LIMIT 1").bind(h,c.mode).first();
       const recovery=owned?'<article><strong>Codice di recupero personale</strong><p>Salvalo in un luogo sicuro per reinstallare le app su un altro dispositivo. Non condividerlo.</p><code>'+esc(token)+'</code></article>':'';
       const confirmations=owned?(await contractRows(env,h,c.mode)).results??[]:[];
-      const receipts=confirmations.length?'<article><strong>Conferme dei tuoi acquisti</strong>'+confirmations.map(r=>'<p><small>'+esc(list.find(p=>p.sku===r.sku)?.name??r.sku)+' · '+esc(euro(r.cents))+'</small></p>'+contractLink(r.id,true)).join("")+'</article>':"";
+      const receiptEntries=await Promise.all(confirmations.map(async r=>'<p><small>'+esc(list.find(p=>p.sku===r.sku)?.name??r.sku)+' · '+esc(euro(r.cents))+'</small></p>'+contractLink(r.id,true)+(c.mode==="live"?'<p><small>'+esc(receiptStatus(await receiptRow(env,r.id)))+'</small></p>':"")));
+      const receipts=receiptEntries.length?'<article><strong>Conferme dei tuoi acquisti</strong>'+receiptEntries.join("")+'</article>':"";
       return html(legalInfo(c.legal)+(entries.join("")||"<p>Nessuna app in vendita.</p>")+receipts+recovery+'<article><form method="post" action="/recover"><label>Hai già acquistato? Inserisci il codice di recupero<input name="key" autocomplete="off" maxlength="64" required></label><p><button>Ripristina acquisti</button></p></form></article>',c.mode,200,sessionHeaders);
     }
     if(request.method==="POST"&&path==="/checkout"){
@@ -233,7 +261,7 @@ export default {async fetch(request,env){
       const purchase=await byOrder(env,h,order,c.mode);
       const snapshot=readSnapshot(await getContract(env,purchase.id));
       if(!snapshot||snapshot.cents!==purchase.cents)fail(409,"Condizioni dell’ordine non verificate.");
-      return html('<article><p><strong>'+esc(snapshot.product.name)+'</strong> · '+esc(euro(purchase.cents))+'</p>'+contractLink(purchase.id)+'<p>PayPal ha restituito il tuo ordine. Conferma per verificare il pagamento e attivare la licenza.</p><form method="post" action="/capture"><input type="hidden" name="order" value="'+esc(order)+'"><button>Conferma pagamento · '+esc(euro(purchase.cents))+'</button></form></article>',c.mode);
+      return html('<article><p><strong>'+esc(snapshot.product.name)+'</strong> · '+esc(euro(purchase.cents))+'</p>'+contractLink(purchase.id)+'<p>PayPal ha restituito il tuo ordine. Conferma per verificare il pagamento e attivare la licenza.'+(c.mode==="live"?' La conferma sarà inviata all’indirizzo email restituito da PayPal; il download si sblocca dopo l’accettazione dell’invio.':'')+'</p><form method="post" action="/capture"><input type="hidden" name="order" value="'+esc(order)+'"><button>Conferma pagamento · '+esc(euro(purchase.cents))+'</button></form></article>',c.mode);
     }
     if(path==="/capture"&&request.method==="POST"){
       const f=await form(request),id=f.get("order");
@@ -244,6 +272,13 @@ export default {async fetch(request,env){
       if(!snapshot||accepted.immediate_delivery!==1||snapshot.cents!==purchase.cents)fail(409,"Condizioni dell’ordine non verificate.");
       // If the previous capture timed out or the client retried, read the order before a new capture.
       let order=await pp(env,c,"/v2/checkout/orders/"+id);
+      if(c.mode==="live"){
+        if(order.status==="APPROVED"&&!validApprovedOrder(order,purchase,env.PAYPAL_MERCHANT_ID))fail(409,"Dettagli dell’ordine PayPal non verificabili; nessun nuovo addebito richiesto.");
+        if(order.status==="APPROVED"||validCapture(order,purchase,env.PAYPAL_MERCHANT_ID)){
+          const receipt=await prepareReceipt(env,purchase,order);
+          if(!receipt)fail(409,order.status==="APPROVED"?"Indirizzo di conferma non disponibile da PayPal; nessun nuovo addebito richiesto. Contatta l’assistenza.":"Pagamento da riconciliare: contatta l’assistenza per la conferma.");
+        }
+      }
       if(order.status==="APPROVED"){
         try { await pp(env,c,"/v2/checkout/orders/"+id+"/capture","POST",{},purchase.id+"-capture"); }
         catch(e){ /* A retry may have captured successfully; verify from PayPal below. */ }
@@ -251,8 +286,13 @@ export default {async fetch(request,env){
       }
       const capture=validCapture(order,purchase,env.PAYPAL_MERCHANT_ID);
       if(!capture)fail(409,"Pagamento non completato o non verificabile. Nessuna licenza attivata.");
-      await env.DB.prepare("UPDATE purchases SET state='completed',capture_id=?,completed_at=? WHERE id=? AND state='pending'")
-        .bind(capture,Date.now(),purchase.id).run();
+      await completePurchase(env,purchase,capture);
+      if(c.mode==="live"){
+        // The atomic database trigger has queued the confirmation. Failure to
+        // contact the email provider cannot undo the verified payment.
+        const delivery=sendReceipt(env,purchase.id).catch(()=>{});
+        if(ctx?.waitUntil)ctx.waitUntil(delivery);else await delivery;
+      }
       return redirect("/?sku="+encodeURIComponent(purchase.sku));
     }
     if(path==="/download"&&request.method==="GET"){
@@ -261,11 +301,15 @@ export default {async fetch(request,env){
       if(sku===SUITE_SKU)fail(404,"Il pacchetto contiene tre download separati.");
       const purchases=await entitlementRows(env,h,sku,c.mode);
       if(!purchases.length)fail(403,"Licenza richiesta.");
-      let authorized=false;
+      let authorized=false,awaitingConfirmation=false;
       for(const purchase of purchases){
         const capture=await pp(env,c,"/v2/payments/captures/"+purchase.capture_id);
-        if(validCurrentCapture(capture,purchase)){authorized=true;break;}
+        if(validCurrentCapture(capture,purchase)){
+          if(c.mode==="live"&&(await receiptRow(env,purchase.id))?.state!=="accepted"){awaitingConfirmation=true;continue;}
+          authorized=true;break;
+        }
       }
+      if(!authorized&&awaitingConfirmation)fail(503,"Pagamento verificato; conferma email in lavorazione. La copia del contratto è disponibile nel catalogo.");
       if(!authorized)fail(403,"Pagamento rimborsato, in sospeso o non valido.");
       if(c.mode==="sandbox")return response("Licenza PayPal sandbox verificata. Nessun APK reale viene distribuito.",200,{"Content-Type":"text/plain; charset=utf-8"});
       const p=(await inventory()).find(x=>x.sku===sku&&!x.members);if(!p)fail(404,"App non disponibile.");
