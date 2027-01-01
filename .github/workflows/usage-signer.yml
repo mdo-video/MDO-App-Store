@@ -130,10 +130,22 @@ jobs:
           unset RECOVERY_KEY
           SIGN="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
-          # This local-only monitor must never request network access.
-          if "$AAPT" dump permissions app-release-unsigned.apk | grep -q "android.permission.INTERNET"; then
-            echo "Unexpected network permission in MDO Usage"; exit 1
-          fi
+          # Optional, user-authorized WebView sync permits network access; reject other unexpected permissions.
+          EXTRA=$("$AAPT" dump permissions app-release-unsigned.apk | sed -n "s/^uses-permission: name='\([^']*\)'.*/\1/p" | grep -Ev '^android\.permission\.(POST_NOTIFICATIONS|INTERNET|ACCESS_NETWORK_STATE)
+          # Exact app ID/version and the first published signer must match.
+          INFO=$("$AAPT" dump badging app-release-unsigned.apk | sed -n '1p')
+          [[ "$INFO" == "package: name='it.mdovideo.usage' versionCode='$VERSION' versionName='1.0.$VERSION'"* ]]
+          "$SIGN" sign --ks "$DIR/signing-recovery.p12" --ks-key-alias usage --ks-pass env:USAGE_KEY_PASSWORD --key-pass env:USAGE_KEY_PASSWORD --out MDO-Usage.apk app-release-unsigned.apk
+          OLD=$("$SIGN" verify --print-certs "$DIR/MDO-Usage.apk" | grep 'certificate SHA-256 digest')
+          NEW=$("$SIGN" verify --print-certs MDO-Usage.apk | grep 'certificate SHA-256 digest')
+          test -n "$OLD" && test "$OLD" = "$NEW"
+          [[ "$OLD" == *"5dd07dcdf3f15fdda50f2f09f37f75f24ab5f1c0cb278a30264195c63b83253f" ]]
+          rm -rf "$DIR"
+          unset USAGE_KEY_PASSWORD
+          # Only the verified, signed APK is published. This is a prerelease, not a Store update.
+          gh release create "$TAG" MDO-Usage.apk --repo mdo-video/MDO-App-Store --prerelease --latest=false --target "$GITHUB_SHA" --title "MDO Usage signature handoff $VERSION" --notes "Signed APK for the corresponding MDO-Usage release workflow."
+ || true)
+          if [ -n "$EXTRA" ]; then echo "Unexpected permission in MDO Usage: $EXTRA"; exit 1; fi
           # Exact app ID/version and the first published signer must match.
           INFO=$("$AAPT" dump badging app-release-unsigned.apk | sed -n '1p')
           [[ "$INFO" == "package: name='it.mdovideo.usage' versionCode='$VERSION' versionName='1.0.$VERSION'"* ]]
