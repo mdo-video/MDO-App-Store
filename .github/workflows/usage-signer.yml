@@ -43,6 +43,7 @@ jobs:
           if [ -z "$VERSION" ]; then echo "No build of the current commit"; exit 0; fi
           [[ "$VERSION" =~ ^[1-9][0-9]*$ ]]
           TAG="usage-signed-v1.0.$VERSION-${SHA:0:12}"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           if gh release view "v1.0.$VERSION" --repo mdo-video/MDO-Usage >/dev/null 2>&1 || gh release view "$TAG" --repo mdo-video/MDO-App-Store >/dev/null 2>&1; then
             echo "Already published or signed"
             exit 0
@@ -145,3 +146,32 @@ jobs:
           unset USAGE_KEY_PASSWORD
           # Only the verified, signed APK is published. This is a prerelease, not a Store update.
           gh release create "$TAG" MDO-Usage.apk --repo mdo-video/MDO-App-Store --prerelease --latest=false --target "$GITHUB_SHA" --title "MDO Usage signature handoff $VERSION" --notes "Signed APK for the corresponding MDO-Usage release workflow."
+  refresh_catalog:
+    needs: [discover, sign]
+    if: always() && needs.discover.result == 'success' && needs.discover.outputs.version != '' && (needs.sign.result == 'success' || needs.sign.result == 'skipped')
+    runs-on: ubuntu-latest
+    timeout-minutes: 23
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Refresh Store after actual stable Usage release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.discover.outputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[1-9][0-9]*$ ]]
+          # Signing alone is insufficient: wait for the public APK and manifest.
+          READY=false
+          for i in {1..60}; do
+            if gh api "repos/mdo-video/MDO-Usage/releases/tags/v1.0.$VERSION" 2>/dev/null | jq -e '.draft == false and .prerelease == false and any(.assets[]; .name == "MDO-Usage.apk") and any(.assets[]; .name == "mdo-update.json")' >/dev/null; then READY=true; break; fi
+            sleep 20
+          done
+          if [ "$READY" != true ]; then echo "Stable Usage release not available; scheduled catalog remains the fallback."; exit 0; fi
+          DIR=$(mktemp -d)
+          trap 'rm -rf "$DIR"' EXIT
+          # Idempotent: if this version or a newer one is already listed, do nothing.
+          if gh release download catalog-v1 --repo "$GITHUB_REPOSITORY" --pattern catalog-v2.json --dir "$DIR" && jq -e --argjson version "$VERSION" 'any(.apps[]; .package == "it.mdovideo.usage" and .code >= $version)' "$DIR/catalog-v2.json" >/dev/null; then echo "Catalog is already current."; exit 0; fi
+          gh workflow run catalog.yml --repo "$GITHUB_REPOSITORY" --ref main
+          echo "Catalog refresh requested for MDO Usage 1.0.$VERSION."
