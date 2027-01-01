@@ -80,8 +80,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /tmp/usage-test
-          javac -d /tmp/usage-test app/src/main/java/it/mdovideo/usage/Signals.java tests/SignalsTest.java
+          javac -d /tmp/usage-test app/src/main/java/it/mdovideo/usage/Signals.java app/src/main/java/it/mdovideo/usage/QuotaPanel.java tests/SignalsTest.java tests/QuotaPanelTest.java
           java -cp /tmp/usage-test it.mdovideo.usage.SignalsTest
+          java -cp /tmp/usage-test it.mdovideo.usage.QuotaPanelTest
           gradle :app:assembleRelease --no-daemon
           test -f app/build/outputs/apk/release/app-release-unsigned.apk
       - uses: actions/upload-artifact@v4
