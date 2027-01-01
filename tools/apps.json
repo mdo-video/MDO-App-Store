@@ -171,6 +171,8 @@
     "name": "MDO Usage",
     "assets": {
       "MDO-Usage.apk": "MDO Usage"
-    }
+    },
+    "package": "it.mdovideo.usage",
+    "signer": "5dd07dcdf3f15fdda50f2f09f37f75f24ab5f1c0cb278a30264195c63b83253f"
   }
 ]
