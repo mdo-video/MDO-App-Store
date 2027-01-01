@@ -10,7 +10,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: usage-central-signing
+  group: usage-central-signing-v2
   cancel-in-progress: ${{ github.event_name == 'push' }}
 jobs:
   discover:
