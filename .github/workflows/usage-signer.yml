@@ -130,6 +130,10 @@ jobs:
           unset RECOVERY_KEY
           SIGN="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          # This local-only monitor must never request network access.
+          if "$AAPT" dump permissions app-release-unsigned.apk | grep -q "android.permission.INTERNET"; then
+            echo "Unexpected network permission in MDO Usage"; exit 1
+          fi
           # Exact app ID/version and the first published signer must match.
           INFO=$("$AAPT" dump badging app-release-unsigned.apk | sed -n '1p')
           [[ "$INFO" == "package: name='it.mdovideo.usage' versionCode='$VERSION' versionName='1.0.$VERSION'"* ]]
