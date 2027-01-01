@@ -15,6 +15,7 @@ concurrency:
 jobs:
   discover:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       needed: ${{ steps.request.outputs.needed }}
       sha: ${{ steps.request.outputs.sha }}
@@ -54,6 +55,7 @@ jobs:
     needs: discover
     if: needs.discover.outputs.needed == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 12
     permissions:
       contents: read
     steps:
@@ -91,6 +93,7 @@ jobs:
   sign:
     needs: [discover, build]
     runs-on: ubuntu-latest
+    timeout-minutes: 8
     permissions:
       contents: write
     steps:
