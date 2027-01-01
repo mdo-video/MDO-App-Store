@@ -33,8 +33,9 @@ jobs:
           SHA=$(gh api repos/mdo-video/MDO-Usage/branches/main --jq '.commit.sha')
           [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]
           VERSION=""
+          # Ignore reruns of abandoned revisions; the app workflow publishes only the current main build.
           for i in {1..12}; do
-            VERSION=$(gh api "repos/mdo-video/MDO-Usage/actions/workflows/release.yml/runs?branch=main&per_page=20" --jq ".workflow_runs[] | select(.head_sha == \"$SHA\") | .run_number" | sed -n '1p')
+            VERSION=$(gh api "repos/mdo-video/MDO-Usage/actions/workflows/release.yml/runs?branch=main&per_page=20" --jq ".workflow_runs[] | select(.head_sha == \"$SHA\" and .conclusion != \"failure\" and .conclusion != \"cancelled\") | .run_number" | sed -n '1p')
             [ -n "$VERSION" ] && break
             sleep 5
           done
